@@ -119,6 +119,7 @@ import com.example.ui.theme.LocalMayaColors
 import com.example.ui.theme.MayaTheme
 import com.example.viewmodel.MayaViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
@@ -151,9 +152,59 @@ object MayaRoutes {
 }
 
 @Composable
-fun MayaApp(auth: FirebaseAuth = Firebase.auth) {
-    val currentUser by remember(auth) { auth.authStateFlow() }
-        .collectAsStateWithLifecycle(initialValue = auth.currentUser)
+fun MayaApp(auth: FirebaseAuth? = null) {
+    val context = LocalContext.current
+    val resolvedAuth = remember(auth, context) {
+        auth ?: if (FirebaseApp.getApps(context).isNotEmpty()) {
+            runCatching { Firebase.auth }.getOrNull()
+        } else {
+            null
+        }
+    }
+
+    if (resolvedAuth == null) {
+        MayaTheme {
+            MayaAtmosphericBackground {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = "Firebase configuration required",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(44.dp)
+                            )
+                            Text(
+                                text = "Firebase Configuration Missing",
+                                style = MaterialTheme.typography.titleLarge
+                            )
+                            Text(
+                                text = "Is APK me google-services.json shamil nahi hua hai. GitHub Repo Settings -> Secrets -> Actions me GOOGLE_SERVICES_JSON add karke dobara build karein, ya AI Studio se seedha APK download karein.",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val currentUser by remember(resolvedAuth) { resolvedAuth.authStateFlow() }
+        .collectAsStateWithLifecycle(initialValue = resolvedAuth.currentUser)
 
     val user = currentUser
     if (user == null) {

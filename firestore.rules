@@ -1,0 +1,303 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidPersona(p) {
+      return p in ['maya', 'friday', 'venom', 'jarvis'];
+    }
+
+    function isValidCompanionLevel(level) {
+      return level in ['friendly', 'romantic', 'intense_18_plus'];
+    }
+
+    // --- VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 50 &&
+             data.userGender in ['ladka', 'ladki'] &&
+             data.phoneNumber is string && data.phoneNumber.size() <= 30 &&
+             data.musicApp in ['yt_music', 'spotify', 'youtube'] &&
+             data.favoriteSong is string && data.favoriteSong.size() <= 100 &&
+             data.assistantName is string && data.assistantName.size() >= 1 && data.assistantName.size() <= 40 &&
+             isValidPersona(data.persona) &&
+             data.voiceEngineMode in ['normal', 'agentic'] &&
+             data.selectedVoiceId is string && data.selectedVoiceId.size() >= 1 && data.selectedVoiceId.size() <= 40 &&
+             isValidCompanionLevel(data.companionLevel) &&
+             data.intenseAgeConfirmed is bool &&
+             data.language in ['bangla', 'banglish', 'hinglish', 'hindi', 'english'] &&
+             data.autoMemoryEnabled is bool &&
+             data.batterySaverEnabled is bool &&
+             data.weatherCity is string && data.weatherCity.size() >= 1 && data.weatherCity.size() <= 60 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.role in ['user', 'assistant'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 16000 &&
+             (!('imageUri' in data) || (data.imageUri is string && data.imageUri.size() <= 500)) &&
+             isValidPersona(data.personaId) &&
+             isValidCompanionLevel(data.companionLevelId) &&
+             data.restoredFromBackup is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidMemoryItem(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.category in ['about_me', 'routine', 'preference', 'learned'] &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 1000 &&
+             data.pinned is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidJournalEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 5000 &&
+             data.moodLabel is string && data.moodLabel.size() >= 1 && data.moodLabel.size() <= 40 &&
+             data.moodEmoji is string && data.moodEmoji.size() >= 1 && data.moodEmoji.size() <= 16 &&
+             data.moodSubtext is string && data.moodSubtext.size() >= 1 && data.moodSubtext.size() <= 60 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidRuleItem(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.ruleText is string && data.ruleText.size() >= 1 && data.ruleText.size() <= 500 &&
+             data.enabled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotificationItem(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.read is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSkillItem(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.promptTemplate is string && data.promptTemplate.size() >= 1 && data.promptTemplate.size() <= 2000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- USER PROFILE & SETTINGS ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll([
+                         'userId', 'userName', 'userGender', 'phoneNumber', 'musicApp',
+                         'favoriteSong', 'assistantName', 'persona', 'voiceEngineMode',
+                         'selectedVoiceId', 'companionLevel', 'intenseAgeConfirmed', 'language',
+                         'autoMemoryEnabled', 'batterySaverEnabled', 'weatherCity',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'userName', 'userGender', 'phoneNumber', 'musicApp',
+                         'favoriteSong', 'assistantName', 'persona', 'voiceEngineMode',
+                         'selectedVoiceId', 'companionLevel', 'intenseAgeConfirmed', 'language',
+                         'autoMemoryEnabled', 'batterySaverEnabled', 'weatherCity',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'userName', 'userGender', 'phoneNumber', 'musicApp',
+                         'favoriteSong', 'assistantName', 'persona', 'voiceEngineMode',
+                         'selectedVoiceId', 'companionLevel', 'intenseAgeConfirmed', 'language',
+                         'autoMemoryEnabled', 'batterySaverEnabled', 'weatherCity', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- CHATS SUBCOLLECTION ---
+      match /chats/{chatId} {
+        allow get: if isOwner(userId) && isValidId(chatId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(chatId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'role', 'text', 'personaId',
+                           'companionLevelId', 'restoredFromBackup', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'role', 'text', 'imageUri', 'personaId',
+                           'companionLevelId', 'restoredFromBackup', 'createdAt'
+                         ]) &&
+                         isValidChatMessage(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(chatId);
+      }
+
+      // --- MEMORIES (YAADEIN) SUBCOLLECTION ---
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'category', 'content', 'pinned', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'category', 'content', 'pinned', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidMemoryItem(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(memoryId) &&
+                         isValidMemoryItem(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(memoryId);
+      }
+
+      // --- JOURNALS & MOOD SUBCOLLECTION ---
+      match /journals/{journalId} {
+        allow get: if isOwner(userId) && isValidId(journalId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(journalId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'content', 'moodLabel', 'moodEmoji', 'moodSubtext', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'content', 'moodLabel', 'moodEmoji', 'moodSubtext', 'createdAt'
+                         ]) &&
+                         isValidJournalEntry(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(journalId);
+      }
+
+      // --- CUSTOM RULES SUBCOLLECTION ---
+      match /rules/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'ruleText', 'enabled', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'ruleText', 'enabled', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidRuleItem(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         isValidRuleItem(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly(['ruleText', 'updatedAt'])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(ruleId);
+      }
+
+      // --- NOTIFICATIONS SUBCOLLECTION ---
+      match /notifications/{notifId} {
+        allow get: if isOwner(userId) && isValidId(notifId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(notifId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'message', 'read', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'message', 'read', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidNotificationItem(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(notifId) &&
+                         isValidNotificationItem(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(notifId);
+      }
+
+      // --- CUSTOM SKILLS SUBCOLLECTION ---
+      match /skills/{skillId} {
+        allow get: if isOwner(userId) && isValidId(skillId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(skillId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'category', 'description', 'promptTemplate', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'category', 'description', 'promptTemplate', 'createdAt'
+                         ]) &&
+                         isValidSkillItem(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(skillId);
+      }
+    }
+  }
+}

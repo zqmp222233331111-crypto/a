@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user's synced assistant profile, companion mode, voice, language, and preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "userName": { "type": "string", "description": "Display name Maya calls the user." },
+        "userGender": { "type": "string", "enum": ["ladka", "ladki"] },
+        "phoneNumber": { "type": "string", "description": "Optional phone number." },
+        "musicApp": { "type": "string", "enum": ["yt_music", "spotify", "youtube"] },
+        "favoriteSong": { "type": "string" },
+        "assistantName": { "type": "string" },
+        "persona": { "type": "string", "enum": ["maya", "friday", "venom", "jarvis"] },
+        "voiceEngineMode": { "type": "string", "enum": ["normal", "agentic"] },
+        "selectedVoiceId": { "type": "string" },
+        "companionLevel": { "type": "string", "enum": ["friendly", "romantic", "intense_18_plus"] },
+        "intenseAgeConfirmed": { "type": "boolean" },
+        "language": { "type": "string", "enum": ["bangla", "banglish", "hinglish", "hindi", "english"] },
+        "autoMemoryEnabled": { "type": "boolean" },
+        "batterySaverEnabled": { "type": "boolean" },
+        "weatherCity": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "userName",
+        "userGender",
+        "phoneNumber",
+        "musicApp",
+        "favoriteSong",
+        "assistantName",
+        "persona",
+        "voiceEngineMode",
+        "selectedVoiceId",
+        "companionLevel",
+        "intenseAgeConfirmed",
+        "language",
+        "autoMemoryEnabled",
+        "batterySaverEnabled",
+        "weatherCity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single message in the user's conversation with Maya.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string" },
+        "imageUri": { "type": "string" },
+        "personaId": { "type": "string", "enum": ["maya", "friday", "venom", "jarvis"] },
+        "companionLevelId": { "type": "string", "enum": ["friendly", "romantic", "intense_18_plus"] },
+        "restoredFromBackup": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "role", "text", "personaId", "companionLevelId", "restoredFromBackup", "createdAt"]
+    },
+    "MemoryItem": {
+      "title": "MemoryItem",
+      "description": "A remembered personal fact, routine, or preference in Yaadein.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["about_me", "routine", "preference", "learned"] },
+        "content": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "category", "content", "pinned", "createdAt", "updatedAt"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "A daily journal and mood check-in entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "moodLabel": { "type": "string" },
+        "moodEmoji": { "type": "string" },
+        "moodSubtext": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "content", "moodLabel", "moodEmoji", "moodSubtext", "createdAt"]
+    },
+    "RuleItem": {
+      "title": "RuleItem",
+      "description": "A custom behavioral rule configured by the user for the assistant.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "ruleText": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "ruleText", "enabled", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "An in-app assistant notification item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "message", "read", "createdAt", "updatedAt"]
+    },
+    "SkillItem": {
+      "title": "SkillItem",
+      "description": "A user-created custom skill playbook stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "promptTemplate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "category", "description", "promptTemplate", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user's synced assistant profile and preferences."
+    },
+    "/users/{userId}/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "User-scoped conversation messages with Maya."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryItem" },
+      "description": "User-scoped Yaadein memories and personal notes."
+    },
+    "/users/{userId}/journals/{journalId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "User-scoped Journal and Mood entries."
+    },
+    "/users/{userId}/rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/RuleItem" },
+      "description": "User-scoped custom assistant behavioral rules."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-scoped assistant notifications."
+    },
+    "/users/{userId}/skills/{skillId}": {
+      "schema": { "$ref": "#/entities/SkillItem" },
+      "description": "User-scoped custom playbooks and AI skills."
+    }
+  }
+}

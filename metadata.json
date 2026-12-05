@@ -1,0 +1,6 @@
+{
+  "name": "Maya",
+  "description": "Free multilingual AI voice and chat assistant with personas, companion modes, vision scan, memory, and journal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

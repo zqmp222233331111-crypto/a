@@ -1,0 +1,285 @@
+package com.example.model
+
+enum class AssistantPersona(
+    val id: String,
+    val displayName: String,
+    val subtitle: String
+) {
+    MAYA("maya", "Maya", "Warm, caring & expressive companion"),
+    FRIDAY("friday", "Friday", "Sharp, structured & productivity-first"),
+    VENOM("venom", "Venom", "Bold, witty, unfiltered & dramatic"),
+    JARVIS("jarvis", "Jarvis", "Polite, analytical & technical strategist");
+
+    companion object {
+        fun fromId(id: String): AssistantPersona =
+            entries.firstOrNull { it.id == id } ?: MAYA
+    }
+}
+
+enum class CompanionLevel(
+    val id: String,
+    val title: String,
+    val summary: String,
+    val requiresAgeGate: Boolean
+) {
+    FRIENDLY(
+        id = "friendly",
+        title = "Friendly",
+        summary = "Ek pyaari, kareebi dost. Romance nahi — par adult sawaalon ka seedha jawab deti hai, jaise ek dost deta hai.",
+        requiresAgeGate = false
+    ),
+    ROMANTIC(
+        id = "romantic",
+        title = "Romantic",
+        summary = "Pyaar ke naam, flirting, nakhre, jalan — dusri ladkiyon se bhi aur dusre AIs se bhi — aur wo apni marzi bhi batati hai. Free — koi age check nahi.",
+        requiresAgeGate = false
+    ),
+    INTENSE_18_PLUS(
+        id = "intense_18_plus",
+        title = "Intense (18+)",
+        summary = "Romantic ka sab kuch, upar se asli garmi, khul ke boli hui. Free in our app — sirf tumhari 18+ age aur do confirmation chahiye.",
+        requiresAgeGate = true
+    );
+
+    companion object {
+        fun fromId(id: String): CompanionLevel =
+            entries.firstOrNull { it.id == id } ?: FRIENDLY
+    }
+}
+
+enum class VoiceEngineMode(val id: String, val label: String, val description: String) {
+    NORMAL("normal", "Normal", "Fast, natural conversational replies"),
+    AGENTIC("agentic", "Advanced Agentic", "Multi-step reasoning, tools, coding & phone control");
+
+    companion object {
+        fun fromId(id: String): VoiceEngineMode =
+            entries.firstOrNull { it.id == id } ?: AGENTIC
+    }
+}
+
+enum class AppLanguage(val id: String, val label: String, val localeTag: String) {
+    BANGLA("bangla", "Bangla (বাংলা)", "bn-BD"),
+    BANGLISH("banglish", "Banglish (Bangla + English)", "bn-BD"),
+    HINGLISH("hinglish", "Hinglish (Hindi + English)", "hi-IN"),
+    HINDI("hindi", "Hindi (हिन्दी)", "hi-IN"),
+    ENGLISH("english", "English", "en-US");
+
+    companion object {
+        fun fromId(id: String): AppLanguage =
+            entries.firstOrNull { it.id == id } ?: BANGLA
+    }
+}
+
+enum class MusicAppChoice(val id: String, val label: String) {
+    YT_MUSIC("yt_music", "YT Music"),
+    SPOTIFY("spotify", "Spotify"),
+    YOUTUBE("youtube", "YouTube");
+
+    companion object {
+        fun fromId(id: String): MusicAppChoice =
+            entries.firstOrNull { it.id == id } ?: YT_MUSIC
+    }
+}
+
+enum class UserGender(val id: String, val label: String) {
+    LADKA("ladka", "Ladka"),
+    LADKI("ladki", "Ladki");
+
+    companion object {
+        fun fromId(id: String): UserGender =
+            entries.firstOrNull { it.id == id } ?: LADKA
+    }
+}
+
+enum class SubAgentRole(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val specializationPrompt: String
+) {
+    GENERAL(
+        id = "general",
+        title = "Maya Core Agent",
+        subtitle = "All-in-one companion, daily help, voice & phone control",
+        specializationPrompt = "Act as the primary balanced personal assistant handling chat, memory, and daily tasks."
+    ),
+    CODING_ARCHITECT(
+        id = "coding_architect",
+        title = "Coding & App Architect",
+        subtitle = "Full-stack code, Android Kotlin, debugging, HTML/JS architecture",
+        specializationPrompt = "Prioritize clean, runnable production code, architectural clarity, edge cases, and step-by-step debugging."
+    ),
+    STUDY_RESEARCH(
+        id = "study_research",
+        title = "Research & Study Tutor",
+        subtitle = "Deep topic breakdowns, quizzes, exam prep, concise notes",
+        specializationPrompt = "Explain concepts clearly with examples, structured bullet takeaways, and active-recall practice questions."
+    ),
+    CREATIVE_STUDIO(
+        id = "creative_studio",
+        title = "Creative & Shayari Director",
+        subtitle = "Storytelling, shayari, video/image prompts & scripts",
+        specializationPrompt = "Write vivid, emotionally resonant scripts, poetry, captions, and cinematic creative prompts."
+    ),
+    PHONE_COMMANDER(
+        id = "phone_commander",
+        title = "Phone & Automation Agent",
+        subtitle = "Fast action planner for calls, alarms, emails, SMS & apps",
+        specializationPrompt = "Be ultra-concise and action-oriented: break down commands into concrete phone actions, drafts, or checklists."
+    );
+
+    companion object {
+        fun fromId(id: String): SubAgentRole =
+            entries.firstOrNull { it.id == id } ?: GENERAL
+    }
+}
+
+data class VoiceProfile(
+    val id: String,
+    val styleLabel: String,
+    val geminiVoiceName: String,
+    val personaTab: AssistantPersona,
+    val pitch: Float,
+    val speechRate: Float
+)
+
+object VoiceCatalog {
+    val allVoices: List<VoiceProfile> = listOf(
+        VoiceProfile("Aoede", "Halki-phulki", "Aoede", AssistantPersona.MAYA, 1.12f, 1.04f),
+        VoiceProfile("Kore", "Damdaar", "Kore", AssistantPersona.VENOM, 0.85f, 0.98f),
+        VoiceProfile("Leda", "Jawaan", "Leda", AssistantPersona.MAYA, 1.16f, 1.08f),
+        VoiceProfile("Zephyr", "Chamakdaar", "Zephyr", AssistantPersona.FRIDAY, 1.06f, 1.05f),
+        VoiceProfile("Laomedeia", "Josheeli", "Laomedeia", AssistantPersona.MAYA, 1.10f, 1.12f),
+        VoiceProfile("Despina", "Mulaayam", "Despina", AssistantPersona.MAYA, 1.04f, 0.94f),
+        VoiceProfile("Erinome", "Saaf", "Erinome", AssistantPersona.FRIDAY, 1.00f, 1.00f),
+        VoiceProfile("Callirrhoe", "Befikar", "Callirrhoe", AssistantPersona.VENOM, 0.96f, 1.06f),
+        VoiceProfile("Autonoe", "Chamakdaar", "Autonoe", AssistantPersona.MAYA, 1.08f, 1.02f),
+        VoiceProfile("Gacrux", "Mature", "Gacrux", AssistantPersona.JARVIS, 0.88f, 0.96f),
+        VoiceProfile("Pulcherrima", "Bebaak", "Pulcherrima", AssistantPersona.VENOM, 0.92f, 1.08f),
+        VoiceProfile("Sulafat", "Garmjoshi bhari", "Sulafat", AssistantPersona.MAYA, 1.02f, 0.98f),
+        VoiceProfile("Vindemiatrix", "Komal", "Vindemiatrix", AssistantPersona.JARVIS, 0.94f, 0.92f)
+    )
+
+    fun byId(id: String): VoiceProfile =
+        allVoices.firstOrNull { it.id.equals(id, ignoreCase = true) }
+            ?: allVoices.first { it.id == "Autonoe" }
+}
+
+data class LearnedTask(
+    val id: String,
+    val title: String,
+    val stepsText: String,
+    val tag: String,
+    val promptTemplate: String
+)
+
+object BuiltInTasks {
+    val defaultTasks = listOf(
+        LearnedTask(
+            id = "ask_gemini",
+            title = "gemini se poochho",
+            stepsText = "8 steps • sawaal • built-in",
+            tag = "Q&A",
+            promptTemplate = "Help me answer a detailed question clearly and step by step: "
+        ),
+        LearnedTask(
+            id = "ask_chatgpt",
+            title = "chatgpt se poochho",
+            stepsText = "8 steps • sawaal • built-in",
+            tag = "Compare",
+            promptTemplate = "Give me a structured second-opinion breakdown on: "
+        ),
+        LearnedTask(
+            id = "gemini_video",
+            title = "gemini video",
+            stepsText = "16 steps • video prompt • built-in",
+            tag = "Video Prompt",
+            promptTemplate = "Write a cinematic AI video prompt (camera angle, lighting, motion, mood) for: "
+        ),
+        LearnedTask(
+            id = "gemini_image",
+            title = "gemini image",
+            stepsText = "17 steps • image prompt • built-in",
+            tag = "Image Prompt",
+            promptTemplate = "Create a high-detail AI image generation prompt with lighting and style for: "
+        ),
+        LearnedTask(
+            id = "chatgpt_image",
+            title = "chatgpt image",
+            stepsText = "14 steps • image prompt • built-in",
+            tag = "Illustration",
+            promptTemplate = "Design an artistic illustration prompt with composition and color palette for: "
+        )
+    )
+}
+
+data class SkillPlaybook(
+    val id: String,
+    val title: String,
+    val category: String,
+    val description: String,
+    val promptTemplate: String
+)
+
+object BuiltInPlaybooks {
+    val defaults = listOf(
+        SkillPlaybook(
+            id = "morning_briefing",
+            title = "Morning Briefing",
+            category = "Productivity",
+            description = "Weather summary, top 3 priorities, motivational line & reminder check.",
+            promptTemplate = "Give me a crisp morning briefing with 3 focus priorities, energy boost, and quick routine tips for: "
+        ),
+        SkillPlaybook(
+            id = "smart_email_writer",
+            title = "Smart Email Writer",
+            category = "Communication",
+            description = "Writes a clean professional or friendly email with Subject & Body.",
+            promptTemplate = "Write a clear, polite email with a Subject line and short Body for this situation: "
+        ),
+        SkillPlaybook(
+            id = "code_bug_hunter",
+            title = "Code & Bug Reviewer",
+            category = "Coding",
+            description = "Finds root causes, security issues, and clean Kotlin/JS fixes.",
+            promptTemplate = "Review this problem or code snippet, find bugs, and write a clean fixed version: "
+        ),
+        SkillPlaybook(
+            id = "exam_flashcards",
+            title = "Exam Flashcard Maker",
+            category = "Study",
+            description = "Turns any chapter or topic into 5 crisp Q&A flashcards.",
+            promptTemplate = "Create 5 crisp active-recall flashcards (Question + concise Answer) on: "
+        )
+    )
+}
+
+data class UserSettings(
+    val userName: String = "dost",
+    val userGender: UserGender = UserGender.LADKA,
+    val phoneNumber: String = "",
+    val musicApp: MusicAppChoice = MusicAppChoice.YT_MUSIC,
+    val favoriteSong: String = "Kesariya",
+    val assistantName: String = "Maya",
+    val persona: AssistantPersona = AssistantPersona.MAYA,
+    val voiceEngineMode: VoiceEngineMode = VoiceEngineMode.AGENTIC,
+    val selectedVoiceId: String = "Autonoe",
+    val companionLevel: CompanionLevel = CompanionLevel.FRIENDLY,
+    val intenseAgeConfirmed: Boolean = false,
+    val language: AppLanguage = AppLanguage.BANGLA,
+    val autoMemoryEnabled: Boolean = true,
+    val batterySaverEnabled: Boolean = false,
+    val appLockEnabled: Boolean = false,
+    val appLockPin: String = "",
+    val biometricLockEnabled: Boolean = false,
+    val activeSubAgentId: String = SubAgentRole.GENERAL.id,
+    val weatherCity: String = "Dhaka",
+    val darkThemeOverride: Boolean? = null
+)
+
+data class WeatherSummary(
+    val city: String = "Dhaka",
+    val temperatureC: String = "—",
+    val condition: String = "Data nahi",
+    val isLoading: Boolean = false
+)

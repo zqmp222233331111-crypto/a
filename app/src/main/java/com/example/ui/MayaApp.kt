@@ -1,0 +1,840 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.example.R
+import com.example.firebase.authStateFlow
+import com.example.firebase.signOut
+import com.example.ui.components.BottomNavTab
+import com.example.ui.components.MayaAtmosphericBackground
+import com.example.ui.components.MayaBottomBar
+import com.example.ui.components.MayaTopBar
+import com.example.ui.screens.AboutPrivacyScreen
+import com.example.ui.screens.AiEmailScreen
+import com.example.ui.screens.AssistantSettingsScreen
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.BrowserHelperScreen
+import com.example.ui.screens.ChatScreen
+import com.example.ui.screens.CodingStudioScreen
+import com.example.ui.screens.ConnectorsScreen
+import com.example.ui.screens.GamesScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.JournalScreen
+import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.PersonalSettingsScreen
+import com.example.ui.screens.PhoneControlScreen
+import com.example.ui.screens.PinLockScreen
+import com.example.ui.screens.PrivacyAppLockScreen
+import com.example.ui.screens.QuickActionsScreen
+import com.example.ui.screens.RulesScreen
+import com.example.ui.screens.ScanScreen
+import com.example.ui.screens.SecretSettingsScreen
+import com.example.ui.screens.SettingsHubScreen
+import com.example.ui.screens.SkillsScreen
+import com.example.ui.screens.SubAgentsScreen
+import com.example.ui.screens.VoiceAssistantSheet
+import com.example.ui.screens.VoiceEngineScreen
+import com.example.ui.screens.YaadeinScreen
+import com.example.ui.theme.LocalMayaColors
+import com.example.ui.theme.MayaTheme
+import com.example.viewmodel.MayaViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
+
+object MayaRoutes {
+    const val HOME = "home"
+    const val SCAN = "scan"
+    const val YAADEIN = "yaadein"
+    const val CHAT = "chat"
+    const val JOURNAL = "journal"
+    const val CODING = "coding"
+    const val GAMES = "games"
+    const val BROWSER = "browser"
+    const val RULES = "rules"
+    const val QUICK_ACTIONS = "quick_actions"
+    const val PHONE_CONTROL = "phone_control"
+    const val SKILLS = "skills"
+    const val SUB_AGENTS = "sub_agents"
+    const val CONNECTORS = "connectors"
+    const val AI_EMAIL = "ai_email"
+    const val NOTIFICATIONS = "notifications"
+    const val PRIVACY = "privacy"
+    const val ABOUT = "about"
+    const val SETTINGS = "settings"
+    const val SETTINGS_PERSONAL = "settings_personal"
+    const val SETTINGS_ASSISTANT = "settings_assistant"
+    const val SETTINGS_VOICE = "settings_voice"
+    const val SETTINGS_SECRET = "settings_secret"
+    const val SETTINGS_PRIVACY = "settings_privacy"
+}
+
+@Composable
+fun MayaApp(auth: FirebaseAuth = Firebase.auth) {
+    val currentUser by remember(auth) { auth.authStateFlow() }
+        .collectAsStateWithLifecycle(initialValue = auth.currentUser)
+
+    val user = currentUser
+    if (user == null) {
+        MayaTheme {
+            AuthScreen(onAuthSuccess = {})
+        }
+        return
+    }
+
+    key(user.uid) {
+        val viewModel: MayaViewModel = viewModel(
+            key = user.uid,
+            factory = MayaViewModel.provideFactory(
+                currentUserId = user.uid,
+                displayName = user.displayName
+            )
+        )
+        AuthenticatedMayaApp(
+            userEmail = user.email ?: user.displayName,
+            viewModel = viewModel
+        )
+    }
+}
+
+@Composable
+private fun AuthenticatedMayaApp(
+    userEmail: String?,
+    viewModel: MayaViewModel
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
+    val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
+    val streamingChatText by viewModel.streamingChatText.collectAsStateWithLifecycle()
+    val isChatGenerating by viewModel.isChatGenerating.collectAsStateWithLifecycle()
+    val memories by viewModel.memories.collectAsStateWithLifecycle()
+    val journalEntries by viewModel.journalEntries.collectAsStateWithLifecycle()
+    val rules by viewModel.rules.collectAsStateWithLifecycle()
+    val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    val skills by viewModel.skills.collectAsStateWithLifecycle()
+    val weather by viewModel.weather.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
+    val codingState by viewModel.codingState.collectAsStateWithLifecycle()
+    val gameState by viewModel.gameState.collectAsStateWithLifecycle()
+    val toolOutputState by viewModel.toolOutputState.collectAsStateWithLifecycle()
+    val emailDraftState by viewModel.emailDraftState.collectAsStateWithLifecycle()
+    val githubRepos by viewModel.githubRepos.collectAsStateWithLifecycle()
+    val isFetchingRepos by viewModel.isFetchingRepos.collectAsStateWithLifecycle()
+    val liveCallState by viewModel.liveCallState.collectAsStateWithLifecycle()
+    val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val attachedImageUri by viewModel.selectedImageUriForChat.collectAsStateWithLifecycle()
+
+    val darkTheme = settings.darkThemeOverride ?: isSystemInDarkTheme()
+
+    MayaTheme(darkTheme = darkTheme) {
+        if (!isUnlocked && settings.appLockEnabled && settings.appLockPin.isNotBlank()) {
+            PinLockScreen(
+                assistantName = settings.assistantName,
+                biometricEnabled = settings.biometricLockEnabled,
+                onVerifyPin = { viewModel.verifyPinAndUnlock(it) },
+                onBiometricSuccess = { viewModel.unlockWithBiometric() }
+            )
+            return@MayaTheme
+        }
+
+        val context = LocalContext.current
+        val credentialManager = remember(context) { CredentialManager.create(context) }
+        val navController = rememberNavController()
+        val backStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = backStackEntry?.destination?.route ?: MayaRoutes.HOME
+        val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+        val scope = rememberCoroutineScope()
+        val snackbarHostState = remember { SnackbarHostState() }
+        var showVoiceSheet by remember { mutableStateOf(false) }
+
+        LaunchedEffect(statusMessage) {
+            val msg = statusMessage
+            if (!msg.isNullOrBlank()) {
+                snackbarHostState.showSnackbar(msg)
+                viewModel.clearStatusMessage()
+            }
+        }
+
+        val primaryTabRoutes = remember {
+            setOf(MayaRoutes.HOME, MayaRoutes.SCAN, MayaRoutes.YAADEIN, MayaRoutes.CHAT)
+        }
+        val isPrimaryTab = currentRoute in primaryTabRoutes
+        val unreadCount = remember(notifications) { notifications.count { !it.read } }
+
+        val topBarTitle = when (currentRoute) {
+            MayaRoutes.HOME -> settings.assistantName
+            MayaRoutes.SCAN -> "Scan"
+            MayaRoutes.YAADEIN -> "Yaadein"
+            MayaRoutes.CHAT -> "${settings.assistantName} Chat"
+            MayaRoutes.JOURNAL -> "Journal & Mood"
+            MayaRoutes.CODING -> "Website / Coding"
+            MayaRoutes.GAMES -> "Games with ${settings.assistantName}"
+            MayaRoutes.BROWSER -> "Browser"
+            MayaRoutes.RULES -> "${settings.assistantName} ke Rules"
+            MayaRoutes.QUICK_ACTIONS -> "Quick Actions"
+            MayaRoutes.PHONE_CONTROL -> "Phone Control"
+            MayaRoutes.SKILLS -> "Skills & Playbooks"
+            MayaRoutes.SUB_AGENTS -> "Sub-agents"
+            MayaRoutes.CONNECTORS -> "Connectors"
+            MayaRoutes.AI_EMAIL -> "AI Email Writer"
+            MayaRoutes.NOTIFICATIONS -> "Notifications"
+            MayaRoutes.PRIVACY -> "Privacy Policy"
+            MayaRoutes.ABOUT -> "About"
+            MayaRoutes.SETTINGS -> "Settings"
+            MayaRoutes.SETTINGS_PERSONAL -> "Personal"
+            MayaRoutes.SETTINGS_ASSISTANT -> settings.assistantName
+            MayaRoutes.SETTINGS_VOICE -> "Voice engine"
+            MayaRoutes.SETTINGS_SECRET -> "Secret settings"
+            MayaRoutes.SETTINGS_PRIVACY -> "App Lock & Backup"
+            else -> settings.assistantName
+        }
+
+        fun navigateTopLevel(route: String) {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
+        fun navigateDrawerRoute(route: String) {
+            scope.launch { drawerState.close() }
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
+        }
+
+        fun handleSignOut() {
+            signOut(
+                credentialManager = credentialManager,
+                scope = scope,
+                onBeforeAuthSignOut = { viewModel.stopSpeaking() }
+            )
+        }
+
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            gesturesEnabled = isPrimaryTab,
+            drawerContent = {
+                MayaDrawerContent(
+                    assistantName = settings.assistantName,
+                    userEmail = userEmail,
+                    onSearchClick = { navigateDrawerRoute(MayaRoutes.SETTINGS) },
+                    onStartLiveCall = {
+                        scope.launch { drawerState.close() }
+                        showVoiceSheet = true
+                    },
+                    onNavigate = ::navigateDrawerRoute,
+                    onSignOut = {
+                        scope.launch { drawerState.close() }
+                        handleSignOut()
+                    }
+                )
+            }
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val isWideScreen = maxWidth >= 700.dp
+
+                MayaAtmosphericBackground {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        if (isWideScreen && isPrimaryTab) {
+                            NavigationRail(
+                                containerColor = LocalMayaColors.current.cardSurface.copy(alpha = 0.95f),
+                                header = {
+                                    FloatingActionButton(
+                                        onClick = { showVoiceSheet = true },
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = Color.White,
+                                        modifier = Modifier.padding(vertical = 8.dp)
+                                    ) {
+                                        Icon(Icons.Default.Mic, contentDescription = "Voice Assistant")
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .windowInsetsPadding(WindowInsets.statusBars)
+                            ) {
+                                BottomNavTab.entries.forEach { tab ->
+                                    val selected = currentRoute == tab.route
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { navigateTopLevel(tab.route) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tab.label
+                                            )
+                                        },
+                                        label = { Text(tab.label) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Scaffold(
+                            containerColor = Color.Transparent,
+                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                            snackbarHost = {
+                                SnackbarHost(
+                                    hostState = snackbarHostState,
+                                    modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                                )
+                            },
+                            topBar = {
+                                MayaTopBar(
+                                    title = topBarTitle,
+                                    isHome = isPrimaryTab,
+                                    unreadNotifications = unreadCount,
+                                    onMenuOrBackClick = {
+                                        if (isPrimaryTab) {
+                                            scope.launch { drawerState.open() }
+                                        } else {
+                                            navController.popBackStack()
+                                        }
+                                    },
+                                    onNotificationClick = {
+                                        navController.navigate(MayaRoutes.NOTIFICATIONS) {
+                                            launchSingleTop = true
+                                        }
+                                    }
+                                )
+                            },
+                            bottomBar = {
+                                if (!isWideScreen && isPrimaryTab) {
+                                    MayaBottomBar(
+                                        currentRoute = currentRoute,
+                                        isListening = false,
+                                        onNavigateTab = { tab -> navigateTopLevel(tab.route) },
+                                        onVoiceOrbClick = { showVoiceSheet = true }
+                                    )
+                                }
+                            }
+                        ) { innerPadding ->
+                            NavHost(
+                                navController = navController,
+                                startDestination = MayaRoutes.HOME,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                            ) {
+                                composable(MayaRoutes.HOME) {
+                                    HomeScreen(
+                                        settings = settings,
+                                        weather = weather,
+                                        latestJournal = journalEntries.firstOrNull(),
+                                        isListening = false,
+                                        isSpeaking = isSpeaking,
+                                        onOrbClick = { showVoiceSheet = true },
+                                        onOpenJournal = { navController.navigate(MayaRoutes.JOURNAL) },
+                                        onOpenMoodLogger = { navController.navigate(MayaRoutes.JOURNAL) },
+                                        onStartStudyChat = {
+                                            viewModel.sendChatMessage("Mujhe padhai me help chahiye — ek smart study plan aur topic breakdown do.")
+                                            navigateTopLevel(MayaRoutes.CHAT)
+                                        },
+                                        onSendPromptToChat = { prompt, uri ->
+                                            viewModel.attachChatImage(uri?.toString())
+                                            viewModel.sendChatMessage(prompt)
+                                            navigateTopLevel(MayaRoutes.CHAT)
+                                        },
+                                        onRefreshWeatherCity = { viewModel.refreshWeather(it) },
+                                        onOpenModesInfo = { navController.navigate(MayaRoutes.SETTINGS_SECRET) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.SCAN) {
+                                    ScanScreen(
+                                        settings = settings,
+                                        scanState = scanState,
+                                        onAnalyzeScan = { prompt, uri ->
+                                            viewModel.analyzeScan(prompt, uri)
+                                        }
+                                    )
+                                }
+
+                                composable(MayaRoutes.YAADEIN) {
+                                    YaadeinScreen(
+                                        settings = settings,
+                                        memories = memories,
+                                        onToggleAutoMemory = { enabled ->
+                                            viewModel.updateAssistantIdentity(
+                                                settings.assistantName,
+                                                settings.persona,
+                                                settings.language,
+                                                enabled
+                                            )
+                                        },
+                                        onAddMemory = { cat, content -> viewModel.addMemory(cat, content) },
+                                        onTogglePin = { viewModel.toggleMemoryPin(it) },
+                                        onDeleteMemory = { viewModel.deleteMemory(it) },
+                                        onRunTaskInChat = { prompt ->
+                                            viewModel.sendChatMessage(prompt)
+                                            navigateTopLevel(MayaRoutes.CHAT)
+                                        },
+                                        onExportBackup = { viewModel.exportBackupToUri(it) },
+                                        onImportBackup = { viewModel.importBackupFromUri(it) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.CHAT) {
+                                    ChatScreen(
+                                        settings = settings,
+                                        messages = chatMessages,
+                                        streamingText = streamingChatText,
+                                        isGenerating = isChatGenerating,
+                                        isSpeaking = isSpeaking,
+                                        attachedImageUri = attachedImageUri,
+                                        onAttachImage = { viewModel.attachChatImage(it) },
+                                        onSendMessage = { viewModel.sendChatMessage(it) },
+                                        onSpeakMessage = { viewModel.speakText(it) },
+                                        onStopSpeaking = { viewModel.stopSpeaking() },
+                                        onOpenVoiceOverlay = { showVoiceSheet = true },
+                                        onClearChat = { viewModel.clearChatHistory() },
+                                        onOpenModesSettings = { navController.navigate(MayaRoutes.SETTINGS_ASSISTANT) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.JOURNAL) {
+                                    JournalScreen(
+                                        entries = journalEntries,
+                                        onAddEntry = { t, c, ml, me, ms -> viewModel.addJournalEntry(t, c, ml, me, ms) },
+                                        onDeleteEntry = { viewModel.deleteJournalEntry(it) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.CODING) {
+                                    CodingStudioScreen(
+                                        settings = settings,
+                                        codingState = codingState,
+                                        onGenerateCode = { p, l -> viewModel.generateCode(p, l) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.GAMES) {
+                                    GamesScreen(
+                                        settings = settings,
+                                        gameState = gameState,
+                                        onPlayMove = { g, m -> viewModel.playGameMove(g, m) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.BROWSER) {
+                                    BrowserHelperScreen()
+                                }
+
+                                composable(MayaRoutes.RULES) {
+                                    RulesScreen(
+                                        rules = rules,
+                                        onAddRule = { viewModel.addRule(it) },
+                                        onToggleRule = { viewModel.toggleRule(it) },
+                                        onDeleteRule = { viewModel.deleteRule(it) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.QUICK_ACTIONS) {
+                                    QuickActionsScreen(
+                                        settings = settings,
+                                        onOpenMusicIntent = { viewModel.buildMusicSearchIntent(it) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.PHONE_CONTROL) {
+                                    PhoneControlScreen(
+                                        settings = settings,
+                                        onToggleFlashlight = { viewModel.toggleFlashlight(it) },
+                                        onSetAlarm = { h, m, l -> viewModel.setAlarm(h, m, l) },
+                                        onSetTimer = { s, l -> viewModel.setTimer(s, l) },
+                                        onMakePhoneCall = { viewModel.makePhoneCall(it) },
+                                        onSendSms = { n, msg -> viewModel.sendSms(n, msg) },
+                                        onOpenApp = { viewModel.openAppOrTarget(it) },
+                                        onOpenPanel = { viewModel.openSystemPanel(it) },
+                                        onPlayMusic = { viewModel.playMusicWithController(it) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.SKILLS) {
+                                    SkillsScreen(
+                                        customSkills = skills,
+                                        toolOutputState = toolOutputState,
+                                        onRunPlaybook = { title, template, topic ->
+                                            viewModel.runAgentPlaybook(title, template, topic)
+                                        },
+                                        onAddCustomSkill = { t, c, d, p ->
+                                            viewModel.addCustomSkill(t, c, d, p)
+                                        },
+                                        onDeleteCustomSkill = { viewModel.deleteSkill(it) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.SUB_AGENTS) {
+                                    SubAgentsScreen(
+                                        settings = settings,
+                                        toolOutputState = toolOutputState,
+                                        onSelectSubAgent = { viewModel.selectSubAgent(it) },
+                                        onRunTaskWithAgent = { role, prompt ->
+                                            viewModel.selectSubAgent(role)
+                                            viewModel.runAgentPlaybook(role.title, role.specializationPrompt, prompt)
+                                        }
+                                    )
+                                }
+
+                                composable(MayaRoutes.CONNECTORS) {
+                                    ConnectorsScreen(
+                                        githubRepos = githubRepos,
+                                        isFetchingRepos = isFetchingRepos,
+                                        toolOutputState = toolOutputState,
+                                        onFetchGitHubRepos = { user, tok -> viewModel.fetchGitHubRepos(user, tok) },
+                                        onAnalyzeRepoWithMaya = { repo ->
+                                            viewModel.runAgentPlaybook(
+                                                "GitHub Repo Analysis",
+                                                "Analyze this GitHub repository summary and suggest architecture insights or ideas:",
+                                                "${repo.fullName} (${repo.language}, ${repo.stars} stars): ${repo.description}"
+                                            )
+                                        },
+                                        onSendTelegramBot = { tok, cid, msg -> viewModel.sendTelegramMessage(tok, cid, msg) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.AI_EMAIL) {
+                                    AiEmailScreen(
+                                        emailDraftState = emailDraftState,
+                                        onDraftEmail = { subj, det -> viewModel.draftAiEmail(subj, det) },
+                                        onOpenEmailApp = { to, subj, body -> viewModel.launchEmailDraft(to, subj, body) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.NOTIFICATIONS) {
+                                    NotificationsScreen(
+                                        notifications = notifications,
+                                        onMarkAllRead = { viewModel.markAllNotificationsRead() }
+                                    )
+                                }
+
+                                composable(MayaRoutes.PRIVACY) {
+                                    AboutPrivacyScreen(isPrivacyMode = true)
+                                }
+
+                                composable(MayaRoutes.ABOUT) {
+                                    AboutPrivacyScreen(isPrivacyMode = false)
+                                }
+
+                                composable(MayaRoutes.SETTINGS) {
+                                    SettingsHubScreen(
+                                        settings = settings,
+                                        userEmail = userEmail,
+                                        onSignOut = ::handleSignOut,
+                                        onNavigateSection = { section ->
+                                            val route = when (section) {
+                                                "personal" -> MayaRoutes.SETTINGS_PERSONAL
+                                                "assistant" -> MayaRoutes.SETTINGS_ASSISTANT
+                                                "voice" -> MayaRoutes.SETTINGS_VOICE
+                                                "secret" -> MayaRoutes.SETTINGS_SECRET
+                                                "skills" -> MayaRoutes.SKILLS
+                                                "sub_agents" -> MayaRoutes.SUB_AGENTS
+                                                "ai_email" -> MayaRoutes.AI_EMAIL
+                                                "phone_control" -> MayaRoutes.PHONE_CONTROL
+                                                "connectors" -> MayaRoutes.CONNECTORS
+                                                else -> MayaRoutes.SETTINGS_PRIVACY
+                                            }
+                                            navController.navigate(route)
+                                        }
+                                    )
+                                }
+
+                                composable(MayaRoutes.SETTINGS_PERSONAL) {
+                                    PersonalSettingsScreen(
+                                        settings = settings,
+                                        onSave = { n, g, p, m, s ->
+                                            viewModel.updatePersonal(n, g, p, m, s)
+                                        }
+                                    )
+                                }
+
+                                composable(MayaRoutes.SETTINGS_ASSISTANT) {
+                                    AssistantSettingsScreen(
+                                        settings = settings,
+                                        onSave = { n, p, l, m -> viewModel.updateAssistantIdentity(n, p, l, m) },
+                                        onSetDarkTheme = { viewModel.setDarkThemeOverride(it) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.SETTINGS_VOICE) {
+                                    VoiceEngineScreen(
+                                        settings = settings,
+                                        onSelectVoice = { mode, id -> viewModel.selectVoiceProfile(mode, id) },
+                                        onPreviewVoice = { viewModel.previewVoice(it) }
+                                    )
+                                }
+
+                                composable(MayaRoutes.SETTINGS_SECRET) {
+                                    SecretSettingsScreen(
+                                        settings = settings,
+                                        onSelectCompanionLevel = { level, confirmed ->
+                                            viewModel.selectCompanionLevel(level, confirmed)
+                                        }
+                                    )
+                                }
+
+                                composable(MayaRoutes.SETTINGS_PRIVACY) {
+                                    PrivacyAppLockScreen(
+                                        settings = settings,
+                                        onSetAppLock = { enabled, pin -> viewModel.setAppLock(enabled, pin) },
+                                        onSetBiometricLock = { viewModel.setBiometricLock(it) },
+                                        onSetBatterySaver = { viewModel.setBatterySaver(it) },
+                                        onExportBackup = { viewModel.exportBackupToUri(it) },
+                                        onImportBackup = { viewModel.importBackupFromUri(it) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (showVoiceSheet) {
+                        val lastAssistant = chatMessages.lastOrNull { it.role == "assistant" }?.text
+                        VoiceAssistantSheet(
+                            settings = settings,
+                            isSpeaking = isSpeaking,
+                            latestAssistantText = lastAssistant,
+                            liveCallState = liveCallState,
+                            onStartLiveCall = { viewModel.startLiveCall() },
+                            onToggleLiveMute = { viewModel.toggleLiveMute() },
+                            onToggleLiveSpeaker = { viewModel.toggleLiveSpeaker() },
+                            onEndLiveCall = { viewModel.endLiveCall() },
+                            onSendVoicePrompt = { spoken ->
+                                viewModel.sendChatMessage(spoken, speakReply = true)
+                            },
+                            onStopSpeaking = { viewModel.stopSpeaking() },
+                            onDismiss = { showVoiceSheet = false }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MayaDrawerContent(
+    assistantName: String,
+    userEmail: String?,
+    onSearchClick: () -> Unit,
+    onStartLiveCall: () -> Unit,
+    onNavigate: (String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val mayaColors = LocalMayaColors.current
+    ModalDrawerSheet(
+        drawerContainerColor = mayaColors.backgroundTop,
+        modifier = Modifier.width(296.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(R.drawable.img_maya_avatar_1796470729228),
+                    contentDescription = assistantName,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(RoundedCornerShape(14.dp)),
+                    contentScale = ContentScale.Crop
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(assistantName, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        text = userEmail ?: "Free Multilingual AI",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = mayaColors.cardSurface,
+                border = BorderStroke(1.dp, mayaColors.cardBorder),
+                onClick = onSearchClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("drawer_search_button")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Settings me dhundo",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            DrawerPill(Icons.Default.Call, "Live Voice Call (Hands-Free)", onClick = onStartLiveCall)
+            DrawerPill(Icons.Default.Bolt, "Phone Control Center") { onNavigate(MayaRoutes.PHONE_CONTROL) }
+            DrawerPill(Icons.Default.Code, "Website / Coding") { onNavigate(MayaRoutes.CODING) }
+            DrawerPill(Icons.Default.SportsEsports, "Games with $assistantName") { onNavigate(MayaRoutes.GAMES) }
+            DrawerPill(Icons.Default.Public, "Browser") { onNavigate(MayaRoutes.BROWSER) }
+            DrawerPill(Icons.Default.Edit, "Journal & Mood") { onNavigate(MayaRoutes.JOURNAL) }
+            DrawerPill(Icons.Default.AutoAwesome, "Skills & Playbooks") { onNavigate(MayaRoutes.SKILLS) }
+            DrawerPill(Icons.Default.SmartToy, "Sub-agents") { onNavigate(MayaRoutes.SUB_AGENTS) }
+            DrawerPill(Icons.Default.Email, "AI Email Writer") { onNavigate(MayaRoutes.AI_EMAIL) }
+            DrawerPill(Icons.Default.Hub, "Connectors (GitHub, Telegram)") { onNavigate(MayaRoutes.CONNECTORS) }
+            DrawerPill(Icons.Default.Bolt, "Quick Actions (Music, Call, SMS)") { onNavigate(MayaRoutes.QUICK_ACTIONS) }
+
+            Text(
+                text = "SYSTEM",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+            )
+            DrawerPill(Icons.Default.Settings, "Settings") { onNavigate(MayaRoutes.SETTINGS) }
+            DrawerPill(Icons.Default.Shield, "$assistantName ke rules") { onNavigate(MayaRoutes.RULES) }
+
+            Text(
+                text = "AUR",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+            )
+            DrawerPill(Icons.Default.Lock, "Privacy Policy") { onNavigate(MayaRoutes.PRIVACY) }
+            DrawerPill(Icons.Default.Info, "About") { onNavigate(MayaRoutes.ABOUT) }
+            DrawerPill(Icons.Default.Notifications, "Notifications") { onNavigate(MayaRoutes.NOTIFICATIONS) }
+            DrawerPill(Icons.AutoMirrored.Filled.Logout, "Sign Out", onClick = onSignOut)
+        }
+    }
+}
+
+@Composable
+private fun DrawerPill(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    val mayaColors = LocalMayaColors.current
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = mayaColors.cardSurface,
+        border = BorderStroke(1.dp, mayaColors.cardBorder),
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}

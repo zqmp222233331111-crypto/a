@@ -306,6 +306,22 @@ private fun AuthenticatedMayaApp(
             }
         }
 
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_START -> viewModel.setAppInForeground(true)
+                    androidx.lifecycle.Lifecycle.Event.ON_STOP -> viewModel.setAppInForeground(false)
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                viewModel.setAppInForeground(true)
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
+        }
+
         LaunchedEffect(statusMessage) {
             val msg = statusMessage
             if (!msg.isNullOrBlank()) {
@@ -525,6 +541,7 @@ private fun AuthenticatedMayaApp(
                                         },
                                         onToggleMute = { viewModel.toggleLiveMute() },
                                         onToggleSpeaker = { viewModel.toggleLiveSpeaker() },
+                                        onToggleScreenShare = { viewModel.toggleLiveScreenShare() },
                                         onOpenJournal = { navController.navigate(MayaRoutes.JOURNAL) },
                                         onOpenMoodLogger = { navController.navigate(MayaRoutes.JOURNAL) },
                                         onStartStudyChat = {
@@ -772,6 +789,9 @@ private fun AuthenticatedMayaApp(
                                         settings = settings,
                                         onSelectCompanionLevel = { level, confirmed ->
                                             viewModel.selectCompanionLevel(level, confirmed)
+                                        },
+                                        onSaveCustomProfile = { userName, relationship, description ->
+                                            viewModel.saveCustomCompanionProfile(userName, relationship, description)
                                         }
                                     )
                                 }

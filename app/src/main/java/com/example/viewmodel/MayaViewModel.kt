@@ -123,7 +123,11 @@ class MayaViewModel(
             activeSubAgentId = localPrefs.activeSubAgentId,
             darkThemeOverride = localPrefs.darkThemeOverride,
             geminiApiKey = localPrefs.geminiApiKey
-        )?.copy(setupCompleted = localPrefs.setupCompleted) ?: localPrefs
+        )?.copy(
+            setupCompleted = localPrefs.setupCompleted,
+            customRelationship = remoteProfile.customRelationship.ifBlank { localPrefs.customRelationship },
+            customDescription = remoteProfile.customDescription.ifBlank { localPrefs.customDescription }
+        ) ?: localPrefs
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
 
     val chatMessages: StateFlow<List<ChatMessageDoc>> = firestoreRepo.observeChats(currentUserId)
@@ -670,6 +674,32 @@ class MayaViewModel(
         }
     }
 
+    fun saveCustomCompanionProfile(
+        userName: String,
+        relationship: String,
+        description: String
+    ) {
+        val cleanName = userName.trim().ifBlank { settings.value.userName }
+        val cleanRel = relationship.trim()
+        val cleanDesc = description.trim()
+        viewModelScope.launch {
+            prefsRepo.setCustomCompanionProfile(cleanName, cleanRel, cleanDesc)
+            firestoreRepo.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "userName" to cleanName,
+                    "companionLevel" to CompanionLevel.CUSTOM.id,
+                    "customRelationship" to cleanRel,
+                    "customDescription" to cleanDesc
+                )
+            ).onSuccess {
+                _statusMessage.value = "Custom Mode save ho gaya!"
+            }.onFailure {
+                _statusMessage.value = it.localizedMessage ?: "Failed to save Custom Mode."
+            }
+        }
+    }
+
     fun setBatterySaver(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepo.setBatterySaver(enabled)
@@ -728,6 +758,12 @@ class MayaViewModel(
 
     fun toggleLiveMute() = liveCallManager.toggleMute()
     fun toggleLiveSpeaker() = liveCallManager.toggleSpeakerphone()
+    fun toggleLiveScreenShare() {
+        if (!liveCallManager.toggleScreenShare()) {
+            _statusMessage.value = "Screen Share ke liye Settings -> Permissions me Accessibility service ON karein."
+        }
+    }
+    fun setAppInForeground(inForeground: Boolean) = liveCallManager.setAppForegroundState(inForeground)
     fun endLiveCall() = liveCallManager.endCall()
 
     // Skills & Sub-Agents

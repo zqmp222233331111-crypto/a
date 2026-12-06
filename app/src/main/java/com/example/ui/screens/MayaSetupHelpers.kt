@@ -53,6 +53,7 @@ import com.example.ui.theme.LocalMayaColors
 
 data class BackgroundSetupSnapshot(
     val batteryUnrestricted: Boolean = false,
+    val overlayPermission: Boolean = false,
     val notificationAccess: Boolean = false,
     val accessibilityEnabled: Boolean = false,
     val defaultAssistant: Boolean = false
@@ -81,11 +82,17 @@ fun collectAllSetupRuntimePermissions(): List<String> = buildList {
 fun readBackgroundSetupSnapshot(context: Context): BackgroundSetupSnapshot {
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val batteryOk = pm.isIgnoringBatteryOptimizations(context.packageName)
+    val overlayOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        Settings.canDrawOverlays(context)
+    } else {
+        true
+    }
     val notifOk = MayaNotificationListenerService.isEnabled(context)
     val accessOk = MayaAccessibilityService.isEnabled(context)
     val assistantOk = isDefaultAssistantHeld(context)
     return BackgroundSetupSnapshot(
         batteryUnrestricted = batteryOk,
+        overlayPermission = overlayOk,
         notificationAccess = notifOk,
         accessibilityEnabled = accessOk,
         defaultAssistant = assistantOk
@@ -123,6 +130,18 @@ fun openNotificationListenerSettings(context: Context) {
         context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     }.onFailure {
         runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+    }
+}
+
+fun openOverlayPermissionSettings(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}")
+        )
+        runCatching { context.startActivity(intent) }.onFailure {
+            runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
     }
 }
 

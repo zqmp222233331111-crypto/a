@@ -39,6 +39,12 @@ enum class CompanionLevel(
         title = "Intense (18+)",
         summary = "Romantic ka sab kuch, upar se asli garmi, khul ke boli hui. Free in our app — sirf tumhari 18+ age aur do confirmation chahiye.",
         requiresAgeGate = true
+    ),
+    CUSTOM(
+        id = "custom",
+        title = "Custom",
+        summary = "Apne hisaab se naam, rishta aur poora behaviour likho — Maya bilkul waisi hi baat aur react karegi.",
+        requiresAgeGate = false
     );
 
     companion object {
@@ -276,7 +282,9 @@ data class UserSettings(
     val weatherCity: String = "Dhaka",
     val darkThemeOverride: Boolean? = null,
     val geminiApiKey: String = "",
-    val setupCompleted: Boolean = false
+    val setupCompleted: Boolean = false,
+    val customRelationship: String = "",
+    val customDescription: String = ""
 )
 
 data class WeatherSummary(

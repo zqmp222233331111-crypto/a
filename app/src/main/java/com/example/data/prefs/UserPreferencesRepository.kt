@@ -45,6 +45,8 @@ class UserPreferencesRepository(private val context: Context) {
         val DARK_THEME_MODE = stringPreferencesKey("dark_theme_mode")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val SETUP_COMPLETED = booleanPreferencesKey("setup_completed")
+        val CUSTOM_RELATIONSHIP = stringPreferencesKey("custom_relationship")
+        val CUSTOM_DESCRIPTION = stringPreferencesKey("custom_description")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -75,7 +77,9 @@ class UserPreferencesRepository(private val context: Context) {
             weatherCity = prefs[Keys.WEATHER_CITY]?.ifBlank { "Dhaka" } ?: "Dhaka",
             darkThemeOverride = darkOverride,
             geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
-            setupCompleted = prefs[Keys.SETUP_COMPLETED] ?: false
+            setupCompleted = prefs[Keys.SETUP_COMPLETED] ?: false,
+            customRelationship = prefs[Keys.CUSTOM_RELATIONSHIP] ?: "",
+            customDescription = prefs[Keys.CUSTOM_DESCRIPTION] ?: ""
         )
     }
 
@@ -177,6 +181,22 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun setSetupCompleted(completed: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SETUP_COMPLETED] = completed
+        }
+    }
+
+    suspend fun setCustomCompanionProfile(
+        userName: String,
+        relationship: String,
+        description: String
+    ) {
+        context.dataStore.edit { prefs ->
+            val cleanUser = userName.trim()
+            if (cleanUser.isNotBlank()) {
+                prefs[Keys.USER_NAME] = cleanUser
+            }
+            prefs[Keys.CUSTOM_RELATIONSHIP] = relationship.trim()
+            prefs[Keys.CUSTOM_DESCRIPTION] = description.trim()
+            prefs[Keys.COMPANION_LEVEL] = CompanionLevel.CUSTOM.id
         }
     }
 }

@@ -33,6 +33,8 @@ data class UserProfileDoc(
     val autoMemoryEnabled: Boolean = true,
     val batterySaverEnabled: Boolean = false,
     val weatherCity: String = "Dhaka",
+    val customRelationship: String = "",
+    val customDescription: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -64,7 +66,9 @@ data class UserProfileDoc(
         activeSubAgentId = activeSubAgentId.ifBlank { SubAgentRole.GENERAL.id },
         weatherCity = weatherCity.ifBlank { "Dhaka" },
         darkThemeOverride = darkThemeOverride,
-        geminiApiKey = geminiApiKey
+        geminiApiKey = geminiApiKey,
+        customRelationship = customRelationship,
+        customDescription = customDescription
     )
 }
 

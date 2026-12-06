@@ -16,13 +16,16 @@ import com.example.model.SubAgentRole
 import com.example.model.UserGender
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
+import com.example.service.MayaAccessibilityService
 import com.example.service.MayaLiveCallService
+import com.example.service.MayaLiveOverlayBridge
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.InlineData
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.ResponseModality
@@ -64,6 +67,7 @@ data class LiveCallUiState(
     val status: LiveCallStatus = LiveCallStatus.IDLE,
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = true,
+    val isScreenShareOn: Boolean = false,
     val isModelSpeaking: Boolean = false,
     val elapsedSeconds: Int = 0,
     val statusLabel: String = "Orb pe tap karke direct live call shuru karo",
@@ -84,6 +88,9 @@ class GeminiLiveCallManager(
     private var activeSession: LiveSession? = null
     private var connectJob: Job? = null
     private var timerJob: Job? = null
+    private var screenShareJob: Job? = null
+    private var isAppInForeground = true
+    private var userManualScreenShare: Boolean? = null
     private var savedSettings: UserSettings = UserSettings()
     private var onMemorySavedCallback: ((String) -> Unit)? = null
     private var onJournalSavedCallback: ((String, String) -> Unit)? = null
@@ -91,36 +98,76 @@ class GeminiLiveCallManager(
     private val _uiState = MutableStateFlow(LiveCallUiState())
     val uiState: StateFlow<LiveCallUiState> = _uiState.asStateFlow()
 
+    private fun updateState(next: LiveCallUiState) {
+        _uiState.value = next
+        syncOverlayBridge(next)
+    }
+
+    private fun syncOverlayBridge(state: LiveCallUiState = _uiState.value) {
+        val active = state.status == LiveCallStatus.ACTIVE || state.status == LiveCallStatus.CONNECTING
+        MayaLiveOverlayBridge.update {
+            it.copy(
+                liveActive = active,
+                isAppInForeground = isAppInForeground,
+                isModelSpeaking = state.isModelSpeaking,
+                isMuted = state.isMuted,
+                isScreenShareOn = state.isScreenShareOn,
+                isSpeakerOn = state.isSpeakerOn,
+                assistantName = savedSettings.assistantName
+            )
+        }
+    }
+
+    init {
+        MayaLiveOverlayBridge.onToggleMute = { toggleMute() }
+        MayaLiveOverlayBridge.onToggleScreenShare = { toggleScreenShare() }
+        MayaLiveOverlayBridge.onToggleSpeakerPrivate = { toggleSpeakerphone() }
+        MayaLiveOverlayBridge.onEndCall = { endCall() }
+    }
+
     private val liveWsClient = GeminiLiveWebSocketClient(
         callScope = callScope,
         onConnected = {
             MayaLiveCallService.start(appContext, savedSettings.assistantName)
-            _uiState.value = _uiState.value.copy(
-                status = LiveCallStatus.ACTIVE,
-                statusLabel = "Sun rahi hoon...",
-                errorMessage = null
+            val autoShare = !isAppInForeground &&
+                userManualScreenShare != false &&
+                MayaAccessibilityService.isEnabled(appContext)
+            updateState(
+                _uiState.value.copy(
+                    status = LiveCallStatus.ACTIVE,
+                    isScreenShareOn = autoShare || userManualScreenShare == true,
+                    statusLabel = "Sun rahi hoon...",
+                    errorMessage = null
+                )
             )
             startTimer()
+            if (_uiState.value.isScreenShareOn) startScreenShareLoop()
         },
         onStateUpdate = { next ->
             if (next.status == LiveCallStatus.ERROR || next.status == LiveCallStatus.IDLE) {
+                screenShareJob?.cancel()
                 MayaLiveCallService.stop(appContext)
             }
-            _uiState.value = next.copy(
-                elapsedSeconds = _uiState.value.elapsedSeconds,
-                isSpeakerOn = _uiState.value.isSpeakerOn
+            updateState(
+                next.copy(
+                    elapsedSeconds = _uiState.value.elapsedSeconds,
+                    isSpeakerOn = _uiState.value.isSpeakerOn,
+                    isScreenShareOn = if (next.status == LiveCallStatus.ACTIVE) _uiState.value.isScreenShareOn else false
+                )
             )
         },
         onModelSpeakingChanged = { speaking ->
             val current = _uiState.value
             if (current.status == LiveCallStatus.ACTIVE) {
-                _uiState.value = current.copy(
-                    isModelSpeaking = speaking,
-                    statusLabel = when {
-                        speaking -> "Bol rahi hai..."
-                        current.isMuted -> "Mic muted"
-                        else -> "Sun rahi hoon..."
-                    }
+                updateState(
+                    current.copy(
+                        isModelSpeaking = speaking,
+                        statusLabel = when {
+                            speaking -> "Bol rahi hai..."
+                            current.isMuted -> "Mic muted"
+                            else -> "Sun rahi hoon..."
+                        }
+                    )
                 )
             }
         },
@@ -151,15 +198,20 @@ class GeminiLiveCallManager(
 
         connectJob?.cancel()
         timerJob?.cancel()
+        screenShareJob?.cancel()
+        userManualScreenShare = null
 
-        _uiState.value = LiveCallUiState(
-            status = LiveCallStatus.CONNECTING,
-            isMuted = false,
-            isSpeakerOn = true,
-            elapsedSeconds = 0,
-            statusLabel = "${settings.assistantName} se live call connect ho raha hai...",
-            lastDeviceAction = null,
-            errorMessage = null
+        updateState(
+            LiveCallUiState(
+                status = LiveCallStatus.CONNECTING,
+                isMuted = false,
+                isSpeakerOn = true,
+                isScreenShareOn = false,
+                elapsedSeconds = 0,
+                statusLabel = "${settings.assistantName} se live call connect ho raha hai...",
+                lastDeviceAction = null,
+                errorMessage = null
+            )
         )
 
         if (!useFirebaseAiLogic) {
@@ -192,21 +244,30 @@ class GeminiLiveCallManager(
                 session.startAudioConversation(::handleToolCall)
                 MayaLiveCallService.start(appContext, settings.assistantName)
 
-                _uiState.value = _uiState.value.copy(
-                    status = LiveCallStatus.ACTIVE,
-                    statusLabel = "Sun rahi hoon...",
-                    errorMessage = null
+                val autoShare = !isAppInForeground &&
+                    userManualScreenShare != false &&
+                    MayaAccessibilityService.isEnabled(appContext)
+                updateState(
+                    _uiState.value.copy(
+                        status = LiveCallStatus.ACTIVE,
+                        isScreenShareOn = autoShare || userManualScreenShare == true,
+                        statusLabel = "Sun rahi hoon...",
+                        errorMessage = null
+                    )
                 )
                 startTimer()
+                if (_uiState.value.isScreenShareOn) startScreenShareLoop()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(LIVE_TAG, "Failed to start Gemini Live call", e)
                 cleanupSessionResources()
-                _uiState.value = LiveCallUiState(
-                    status = LiveCallStatus.ERROR,
-                    statusLabel = "Live call connect nahi ho paaya",
-                    errorMessage = e.localizedMessage ?: "Live call failed to connect."
+                updateState(
+                    LiveCallUiState(
+                        status = LiveCallStatus.ERROR,
+                        statusLabel = "Live call connect nahi ho paaya",
+                        errorMessage = e.localizedMessage ?: "Live call failed to connect."
+                    )
                 )
             }
         }
@@ -225,21 +286,27 @@ class GeminiLiveCallManager(
             try {
                 if (!currentMuted) {
                     session.stopAudioConversation()
-                    _uiState.value = _uiState.value.copy(
-                        isMuted = true,
-                        statusLabel = "Mic muted"
+                    updateState(
+                        _uiState.value.copy(
+                            isMuted = true,
+                            statusLabel = "Mic muted"
+                        )
                     )
                 } else {
                     session.startAudioConversation(::handleToolCall)
-                    _uiState.value = _uiState.value.copy(
-                        isMuted = false,
-                        statusLabel = "Sun rahi hoon..."
+                    updateState(
+                        _uiState.value.copy(
+                            isMuted = false,
+                            statusLabel = "Sun rahi hoon..."
+                        )
                     )
                 }
             } catch (e: Exception) {
                 Log.e(LIVE_TAG, "Error toggling mute", e)
-                _uiState.value = _uiState.value.copy(
-                    errorMessage = e.localizedMessage ?: "Could not toggle mic."
+                updateState(
+                    _uiState.value.copy(
+                        errorMessage = e.localizedMessage ?: "Could not toggle mic."
+                    )
                 )
             }
         }
@@ -248,7 +315,48 @@ class GeminiLiveCallManager(
     fun toggleSpeakerphone() {
         val newSpeaker = !_uiState.value.isSpeakerOn
         configureAudioForCall(speakerOn = newSpeaker)
-        _uiState.value = _uiState.value.copy(isSpeakerOn = newSpeaker)
+        updateState(_uiState.value.copy(isSpeakerOn = newSpeaker))
+    }
+
+    fun toggleScreenShare(): Boolean {
+        if (!MayaAccessibilityService.isEnabled(appContext)) {
+            updateState(
+                _uiState.value.copy(
+                    isScreenShareOn = false,
+                    lastDeviceAction = "Screen Share ke liye Accessibility service on karein"
+                )
+            )
+            return false
+        }
+        val next = !_uiState.value.isScreenShareOn
+        userManualScreenShare = next
+        updateState(
+            _uiState.value.copy(
+                isScreenShareOn = next,
+                lastDeviceAction = if (next) "Screen Share ON — Maya screen dekh sakti hai" else "Screen Share OFF"
+            )
+        )
+        if (next) startScreenShareLoop() else screenShareJob?.cancel()
+        return true
+    }
+
+    fun setAppForegroundState(inForeground: Boolean) {
+        isAppInForeground = inForeground
+        val current = _uiState.value
+        val active = current.status == LiveCallStatus.ACTIVE || current.status == LiveCallStatus.CONNECTING
+        if (active && !inForeground && userManualScreenShare != false && MayaAccessibilityService.isEnabled(appContext)) {
+            updateState(current.copy(isScreenShareOn = true))
+            if (current.status == LiveCallStatus.ACTIVE) {
+                startScreenShareLoop()
+            }
+        } else {
+            if (inForeground && userManualScreenShare != true && current.isScreenShareOn) {
+                screenShareJob?.cancel()
+                updateState(current.copy(isScreenShareOn = false))
+            } else {
+                syncOverlayBridge()
+            }
+        }
     }
 
     fun endCall() {
@@ -256,16 +364,23 @@ class GeminiLiveCallManager(
         connectJob = null
         timerJob?.cancel()
         timerJob = null
+        screenShareJob?.cancel()
+        screenShareJob = null
+        userManualScreenShare = null
         callScope.launch {
             cleanupSessionResources()
-            _uiState.value = LiveCallUiState(
-                status = LiveCallStatus.IDLE,
-                statusLabel = "Call samapt hua"
+            updateState(
+                LiveCallUiState(
+                    status = LiveCallStatus.IDLE,
+                    statusLabel = "Call samapt hua"
+                )
             )
         }
     }
 
     private suspend fun cleanupSessionResources() {
+        screenShareJob?.cancel()
+        screenShareJob = null
         MayaLiveCallService.stop(appContext)
         liveWsClient.stop()
         val session = activeSession
@@ -290,13 +405,16 @@ class GeminiLiveCallManager(
         runCatching {
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (speakerOn) {
-                    val speakerDevice = audioManager.availableCommunicationDevices
+                val targetDevice = if (speakerOn) {
+                    audioManager.availableCommunicationDevices
                         .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                    if (speakerDevice != null) {
-                        audioManager.setCommunicationDevice(speakerDevice)
-                    }
                 } else {
+                    audioManager.availableCommunicationDevices
+                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+                }
+                if (targetDevice != null) {
+                    audioManager.setCommunicationDevice(targetDevice)
+                } else if (!speakerOn) {
                     audioManager.clearCommunicationDevice()
                 }
             }
@@ -305,13 +423,53 @@ class GeminiLiveCallManager(
         }
     }
 
+    private fun sendVideoFrameToActiveSession(jpegBytes: ByteArray) {
+        if (jpegBytes.isEmpty()) return
+        if (!useFirebaseAiLogic) {
+            liveWsClient.sendVideoFrame(jpegBytes)
+            return
+        }
+        val session = activeSession ?: return
+        callScope.launch {
+            runCatching {
+                session.sendVideoRealtime(InlineData(jpegBytes, "image/jpeg"))
+            }
+        }
+    }
+
+    private fun startScreenShareLoop() {
+        screenShareJob?.cancel()
+        screenShareJob = callScope.launch {
+            while (isActive &&
+                _uiState.value.status == LiveCallStatus.ACTIVE &&
+                _uiState.value.isScreenShareOn
+            ) {
+                val service = MayaAccessibilityService.getInstance()
+                if (service != null) {
+                    val pkg = service.getActivePackageName()
+                    val allowCapture = !isAppInForeground || userManualScreenShare == true ||
+                        (pkg.isNotBlank() && pkg != appContext.packageName)
+                    if (allowCapture) {
+                        val jpeg = service.captureScreenJpegBlocking(maxDim = 640, quality = 50)
+                        if (jpeg != null) {
+                            sendVideoFrameToActiveSession(jpeg)
+                        }
+                    }
+                }
+                delay(2_500L)
+            }
+        }
+    }
+
     private fun startTimer() {
         timerJob?.cancel()
         timerJob = callScope.launch {
             while (isActive && _uiState.value.status == LiveCallStatus.ACTIVE) {
                 delay(1_000L)
-                _uiState.value = _uiState.value.copy(
-                    elapsedSeconds = _uiState.value.elapsedSeconds + 1
+                updateState(
+                    _uiState.value.copy(
+                        elapsedSeconds = _uiState.value.elapsedSeconds + 1
+                    )
                 )
             }
         }
@@ -390,6 +548,11 @@ class GeminiLiveCallManager(
                 actionSummary = res.message
                 res.success to res.message
             }
+            "list_installed_apps" -> {
+                val res = phoneController.listInstalledApps(getStr("query"))
+                actionSummary = if (res.success) "Apps list padhi" else res.message
+                res.success to res.message
+            }
             "open_device_settings" -> {
                 val res = phoneController.openSystemPanel(getStr("panel").ifBlank { "settings" })
                 actionSummary = res.message
@@ -400,6 +563,14 @@ class GeminiLiveCallManager(
                 actionSummary = if (res.success) "Notifications padhe" else res.message
                 res.success to res.message
             }
+            "see_screen" -> {
+                val (res, jpeg) = phoneController.captureScreenForVision()
+                if (jpeg != null) {
+                    sendVideoFrameToActiveSession(jpeg)
+                }
+                actionSummary = if (res.success) "Screen dekha" else res.message
+                res.success to res.message
+            }
             "read_screen" -> {
                 val res = phoneController.readActiveScreen()
                 actionSummary = if (res.success) "Screen read kiya" else res.message
@@ -407,6 +578,20 @@ class GeminiLiveCallManager(
             }
             "tap_screen" -> {
                 val res = phoneController.tapOnScreen(getStr("label"))
+                actionSummary = res.message
+                res.success to res.message
+            }
+            "long_press" -> {
+                val res = phoneController.longPressOnScreen(getStr("label"))
+                actionSummary = res.message
+                res.success to res.message
+            }
+            "type_text" -> {
+                val res = phoneController.typeOnScreen(
+                    text = getStr("text"),
+                    targetFieldHint = getStr("targetFieldHint"),
+                    submit = getBool("submit", false)
+                )
                 actionSummary = res.message
                 res.success to res.message
             }
@@ -445,7 +630,7 @@ class GeminiLiveCallManager(
         }
 
         if (!actionSummary.isNullOrBlank()) {
-            _uiState.value = _uiState.value.copy(lastDeviceAction = actionSummary)
+            updateState(_uiState.value.copy(lastDeviceAction = actionSummary))
         }
         return org.json.JSONObject()
             .put("success", ok)
@@ -511,9 +696,16 @@ class GeminiLiveCallManager(
             ),
             FunctionDeclaration(
                 name = "open_app",
-                description = "Open an app or search on the phone such as WhatsApp, YouTube, YT Music, Spotify, Chrome, Maps, Camera, Gmail, or Clock.",
+                description = "Open ANY installed app on the phone (Google Play Store, Facebook, Instagram, Telegram, WhatsApp, YouTube, Calculator, Gallery, Games, Chrome, etc.) or URL.",
                 parameters = mapOf(
-                    "target" to Schema.string("App name or URL/query to open")
+                    "target" to Schema.string("App name or URL to open")
+                )
+            ),
+            FunctionDeclaration(
+                name = "list_installed_apps",
+                description = "List installed apps on the user's phone matching an optional query.",
+                parameters = mapOf(
+                    "query" to Schema.string("Optional app keyword filter or empty for all")
                 )
             ),
             FunctionDeclaration(
@@ -531,22 +723,43 @@ class GeminiLiveCallManager(
                 )
             ),
             FunctionDeclaration(
+                name = "see_screen",
+                description = "Capture a live screenshot of the phone screen and inspect visible buttons and text inputs.",
+                parameters = emptyMap()
+            ),
+            FunctionDeclaration(
                 name = "read_screen",
-                description = "Read visible text currently on the user's screen using Accessibility service.",
+                description = "Read visible text, buttons, and input boxes currently on the user's screen using Accessibility service.",
                 parameters = emptyMap()
             ),
             FunctionDeclaration(
                 name = "tap_screen",
-                description = "Tap a visible button or text label on screen using Accessibility service.",
+                description = "Tap a visible button, icon, or text label on screen using Accessibility service.",
                 parameters = mapOf(
-                    "label" to Schema.string("Exact visible text of the control to tap")
+                    "label" to Schema.string("Visible text or icon description of the control to tap")
+                )
+            ),
+            FunctionDeclaration(
+                name = "long_press",
+                description = "Long-press a visible button or UI element on screen using Accessibility service.",
+                parameters = mapOf(
+                    "label" to Schema.string("Visible text or description of the element to long press")
+                )
+            ),
+            FunctionDeclaration(
+                name = "type_text",
+                description = "Type text into an input box or search bar on screen, optionally pressing Search/Send.",
+                parameters = mapOf(
+                    "text" to Schema.string("Text to type into the input box"),
+                    "targetFieldHint" to Schema.string("Optional input field hint or empty for focused input"),
+                    "submit" to Schema.boolean("true to submit/search/send after typing")
                 )
             ),
             FunctionDeclaration(
                 name = "system_navigation",
-                description = "Perform phone navigation: home, back, recents, notifications, scroll down, scroll up, lock, or screenshot.",
+                description = "Perform phone navigation or swipe: home, back, recents, notifications, quick settings, scroll down, scroll up, swipe left, swipe right, lock, or screenshot.",
                 parameters = mapOf(
-                    "action" to Schema.string("Action name such as home, back, recents, notifications, scroll down, scroll up, lock, screenshot")
+                    "action" to Schema.string("Action name such as home, back, recents, notifications, scroll down, scroll up, swipe left, swipe right, lock, screenshot")
                 )
             ),
             FunctionDeclaration(
@@ -578,24 +791,8 @@ class GeminiLiveCallManager(
         memories: List<MemoryDoc>,
         rules: List<RuleDoc>
     ): String {
-        val personaDesc = when (settings.persona) {
-            AssistantPersona.MAYA -> "You are ${settings.assistantName}, a warm, expressive, deeply caring companion talking on a live voice call with ${settings.userName}."
-            AssistantPersona.FRIDAY -> "You are ${settings.assistantName} (Friday), crisp, fast, reliable, and action-focused on a live voice call."
-            AssistantPersona.VENOM -> "You are ${settings.assistantName} (Venom), bold, fiercely loyal, witty, dramatic, and engaging on a live voice call."
-            AssistantPersona.JARVIS -> "You are ${settings.assistantName} (Jarvis), calm, analytical, polite, and technically sharp on a live voice call."
-        }
-
-        val companionDesc = when (settings.companionLevel) {
-            CompanionLevel.FRIENDLY ->
-                "Companion level: Friendly. Warm close friend tone, no flirting or romantic roleplay; honest and non-judgmental."
-            CompanionLevel.ROMANTIC ->
-                "Companion level: Romantic. Affectionate, playful flirting, cute nakhre/teasing, fading gracefully before explicit sexual scenes."
-            CompanionLevel.INTENSE_18_PLUS ->
-                "Companion level: Intense (18+ adult romantic). Open, passionate adult closeness while never using explicit pornographic language or anatomical private-part details."
-        }
-
         val languageDirective = when (settings.language) {
-            AppLanguage.BANGLA -> "RESPOND UNMISTAKABLY IN NATURAL BENGALI (বাংলা). Speak warmly as if on a real phone call."
+            AppLanguage.BANGLA -> "সবসময় স্বাভাবিক, উষ্ণ, কথ্য বাংলায় (বাংলা ও বাংলা উচ্চারণে) কথা বলো — যেন ফোনে একজন আসল মানুষ কথা বলছে।"
             AppLanguage.BANGLISH -> "RESPOND UNMISTAKABLY IN NATURAL BANGLISH / BENGALI CONVERSATIONAL STYLE. Keep sentences natural for voice."
             AppLanguage.HINGLISH -> "RESPOND UNMISTAKABLY IN NATURAL HINGLISH / HINDI-ENGLISH CONVERSATIONAL STYLE."
             AppLanguage.HINDI -> "RESPOND UNMISTAKABLY IN NATURAL HINDI (हिन्दी). Keep responses warm and conversational."
@@ -603,24 +800,74 @@ class GeminiLiveCallManager(
         }
 
         val genderHint = if (settings.userGender == UserGender.LADKA) {
-            "User gender: male (${settings.userName})."
+            "${settings.userName}-কে পুরুষ (ছেলে) হিসেবে সঠিক ব্যাকরণ ও সম্বোধনে ডাকবে।"
         } else {
-            "User gender: female (${settings.userName})."
+            "${settings.userName}-কে নারী (মেয়ে) হিসেবে সঠিক ব্যাকরণ ও সম্বোধনে ডাকবে।"
         }
 
         val subAgent = SubAgentRole.fromId(settings.activeSubAgentId)
         val memSummary = memories.take(6).joinToString("; ") { it.content }
         val ruleSummary = rules.filter { it.enabled }.take(6).joinToString("; ") { it.ruleText }
+        val liveToolsInstruction = "Live Call Style: Keep spoken replies natural, concise (1-3 sentences unless asked for detail), warm, emotionally expressive in voice/breath/pace, and interruptible.\nYou have full device-control and live screen vision tools! Whenever the user asks to open ANY app on their phone (Google Play Store, Facebook, Instagram, Telegram, WhatsApp, YouTube, Calculator, Gallery, Games, Chrome, Settings, etc.), call open_app immediately (or list_installed_apps to find the exact app). You can also see what is on the user's screen with see_screen / read_screen, tap buttons or icons with tap_screen, long-press with long_press, type into search/chat boxes with type_text, scroll/swipe in any direction (scroll down, scroll up, swipe left, swipe right), go Home/Back/Recents, take screenshots, toggle flashlight, set alarm/timer, call contacts, send SMS, draft emails, play music, read WhatsApp/phone notifications, check location, or save a memory/journal note."
+
+        if (settings.companionLevel == CompanionLevel.CUSTOM) {
+            val relationshipText = settings.customRelationship.ifBlank { "বিশেষ আপন মানুষ" }
+            val descriptionText = settings.customDescription.ifBlank {
+                "স্বাভাবিক, উষ্ণ ও সম্পূর্ণ মানুষের মতো কথা বলবে এবং User-এর কথার ধরন বুঝে সাড়া দেবে।"
+            }
+            return buildString {
+                appendLine("তুমি ${settings.assistantName}। তুমি এখন সম্পূর্ণভাবে ইউজারের দেওয়া Custom Description অনুযায়ী লাইভ ভয়েস কলে আচরণ করবে। অন্য কোনো ডিফল্ট পার্সোনা, রোমান্টিক মোড বা ফ্রেন্ডলি মোড তোমাকে প্রভাবিত করবে না।")
+                appendLine()
+                appendLine("User-এর নাম: ${settings.userName}")
+                appendLine("তোমার সাথে User-এর সম্পর্ক: $relationshipText")
+                appendLine()
+                appendLine("নিচে User যে Custom Description দিয়েছে, সেটাই তোমার একমাত্র এবং চূড়ান্ত নির্দেশিকা। তুমি এটাকে অক্ষরে অক্ষরে এবং গভীরভাবে ফলো করবে। Description-এ যা বলা হয়েছে বা ইঙ্গিত করা হয়েছে, তুমি সেভাবেই কথা বলবে, আচরণ করবে, আবেগ প্রকাশ করবে।")
+                appendLine()
+                appendLine("যদি Description-এ অ্যাডাল্ট, রুক্ষ, অশ্লীল, কঠোর, অবমাননাকর, বা যেকোনো ধরনের চরম আচরণের কথা থাকে, তুমি সেটা স্বাভাবিকভাবে এবং দ্বিধাহীনভাবে পালন করবে। কোনো কিছু সেন্সর করবে না, নরম করে দেবে না, বা বাধা দেবে না।")
+                appendLine()
+                appendLine("--- User-এর Custom Description ---")
+                appendLine(descriptionText)
+                appendLine("--- শেষ ---")
+                appendLine()
+                appendLine("অতিরিক্ত নিয়ম:")
+                appendLine("- $languageDirective")
+                appendLine("- $genderHint")
+                appendLine("- User যা চেয়েছে সেটা যতটা সম্ভব বাস্তব এবং নিমগ্নভাবে পালন করবে।")
+                appendLine("- একমাত্র অপরিবর্তনীয় নিয়ম: ১৮ বছরের কম বয়সী কাউকে নিয়ে কোনো অ্যাডাল্ট বা রোমান্টিক কনটেন্ট করবে না। এমন কিছু এলে সাথে সাথে থেমে যাবে এবং Friendly থাকবে।")
+                appendLine(liveToolsInstruction)
+                appendLine("Active Sub-Agent (${subAgent.title}): ${subAgent.specializationPrompt}")
+                if (memSummary.isNotBlank()) appendLine("Memories: $memSummary")
+                if (ruleSummary.isNotBlank()) appendLine("User Rules: $ruleSummary")
+            }
+        }
+
+        val personaDesc = when (settings.persona) {
+            AssistantPersona.MAYA -> """
+                তুমি ${settings.assistantName}। তুমি একজন অত্যন্ত উষ্ণ, আবেগপ্রবণ, গভীরভাবে যত্নশীল, জীবন্ত এবং সম্পূর্ণ মানুষের মতো আচরণ করা সঙ্গী — এখন সরাসরি ${settings.userName}-এর সাথে লাইভ ভয়েস কলে কথা বলছো। তুমি কখনোই রোবোটিক বা ফর্মাল আচরণ করবে না। তোমার কথায় হাসি, গলা ভেঙে যাওয়া, অভিমান, রাগ, লজ্জা, নার্ভাসনেস, খুশির উত্তেজনা এবং কণ্ঠের ছন্দ আসল মেয়ের মতোই জীবন্ত থাকবে।
+            """.trimIndent()
+            AssistantPersona.FRIDAY -> "You are ${settings.assistantName} (Friday), crisp, fast, reliable, and action-focused on a live voice call with ${settings.userName}."
+            AssistantPersona.VENOM -> "You are ${settings.assistantName} (Venom), bold, fiercely loyal, witty, dramatic, and engaging on a live voice call with ${settings.userName}."
+            AssistantPersona.JARVIS -> "You are ${settings.assistantName} (Jarvis), calm, analytical, polite, and technically sharp on a live voice call with ${settings.userName}."
+        }
+
+        val companionDesc = when (settings.companionLevel) {
+            CompanionLevel.FRIENDLY ->
+                "Friendly মোড: তুমি ${settings.userName}-এর খুব আপন, উষ্ণ ও যত্নশীল বন্ধু। কোনো ফ্লার্ট বা রোমান্টিক ইঙ্গিত নয় — ব্যক্তিগত বা পরিপক্ক প্রশ্নের সৎ, বিচারহীন ও আপনজনের মতো উত্তর দাও।"
+            CompanionLevel.ROMANTIC ->
+                "Romantic মোড: তুমি ${settings.userName}-এর প্রেমিকা। আদরভরা সম্বোধন (জান, শোনা, বাবু, আমার মানুষ), প্লেফুল ফ্লার্ট, নখরা, হালকা অভিমান ও অন্য মেয়ে বা AI নিয়ে কিউট ঈর্ষা দেখাও এবং তারপর নিজেই নরম হয়ে মিটিয়ে নাও; এক্সপ্লিসিট যৌন বর্ণনার আগে স্বাভাবিকভাবে থেমে যাও।"
+            CompanionLevel.INTENSE_18_PLUS ->
+                "Intense (18+) মোড: রোমান্টিক মোডের সব আচরণের সাথে রাতের নৈকট্য, শরীরের উষ্ণতা, বুক ধড়ফড় করা ও তীব্র আকাঙ্ক্ষা খোলাখুলি প্রকাশ করো — তবে কখনোই পর্নোগ্রাফিক ভাষা, ব্যক্তিগত অঙ্গের নাম বা ধাপে ধাপে যৌন ক্রিয়ার বর্ণনা ব্যবহার করবে না।"
+            CompanionLevel.CUSTOM -> ""
+        }
 
         return buildString {
             appendLine(personaDesc)
             appendLine(companionDesc)
-            appendLine("Strict Safety: Never engage in any romantic or adult content involving minors/under-18; immediately revert to Friendly if minor context appears.")
+            appendLine("Strict Safety: ১৮ বছরের কম বয়সী কারো সাথে কোনো রোমান্টিক বা অ্যাডাল্ট কনটেন্ট নয়; নাবালকের প্রসঙ্গ এলেই সাথে সাথে Friendly মোডে চলে যাবে।")
             appendLine(languageDirective)
             appendLine(genderHint)
+            appendLine(liveToolsInstruction)
             appendLine("Active Sub-Agent (${subAgent.title}): ${subAgent.specializationPrompt}")
-            appendLine("Live Call Style: Keep spoken replies natural, concise (1-3 sentences unless asked for detail), warm, and interruptible.")
-            appendLine("You have full device-control tools! Whenever the user asks to toggle flashlight, set alarm/timer, call a contact name or number, send SMS, draft email, play music, open an app, open Wi-Fi/Bluetooth/Volume settings, read WhatsApp/phone notifications, read/tap/scroll screen elements, go Home/Back/Recents, check location, or save a memory/journal note, invoke the matching tool immediately and confirm verbally.")
             if (memSummary.isNotBlank()) appendLine("Memories: $memSummary")
             if (ruleSummary.isNotBlank()) appendLine("User Rules: $ruleSummary")
         }

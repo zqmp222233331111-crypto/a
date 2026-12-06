@@ -607,6 +607,13 @@ private fun SetupStepBackground(
                 onClick = { openBatteryOptimizationSettings(context) }
             )
             SetupPermissionCard(
+                icon = Icons.Default.Visibility,
+                title = "Dusre apps ke upar dikhna",
+                description = "Taaki live call ke waqt jab tum dusre apps kholo, $assistantName ka chhota orb screen ke upar tair sake aur screen share dikhe. List me \"$assistantName\" on karo.",
+                isGranted = snapshot.overlayPermission,
+                onClick = { openOverlayPermissionSettings(context) }
+            )
+            SetupPermissionCard(
                 icon = Icons.Default.Notifications,
                 title = "Notification access",
                 description = "WhatsApp messages padhne aur kaun call kar raha hai ye jaanne ke liye. List me \"$assistantName\" on karo.",
@@ -616,7 +623,7 @@ private fun SetupStepBackground(
             SetupPermissionCard(
                 icon = Icons.Default.AccessibilityNew,
                 title = "Accessibility service",
-                description = "Taaki wo apps khol sake, tap kar sake aur tumhare liye screen padh sake. List me \"$assistantName\" on karo.",
+                description = "Taaki wo har app khol sake, type/tap/swipe kar sake aur screen dekh sake. List me \"$assistantName\" on karo.",
                 isGranted = snapshot.accessibilityEnabled,
                 onClick = { openAccessibilitySettings(context) }
             )

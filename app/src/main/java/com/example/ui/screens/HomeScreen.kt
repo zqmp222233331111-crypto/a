@@ -37,11 +37,13 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -94,6 +96,7 @@ fun HomeScreen(
     onOrbClick: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
+    onToggleScreenShare: () -> Unit,
     onOpenJournal: () -> Unit,
     onOpenMoodLogger: () -> Unit,
     onStartStudyChat: () -> Unit,
@@ -312,27 +315,61 @@ fun HomeScreen(
                         }
                     }
 
+                    val isPrivateMode = !liveCallState.isSpeakerOn
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = mayaColors.cardSurface,
-                        border = BorderStroke(1.dp, mayaColors.cardBorder),
+                        color = if (isPrivateMode) MaterialTheme.colorScheme.primaryContainer else mayaColors.cardSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isPrivateMode) MaterialTheme.colorScheme.primary else mayaColors.cardBorder
+                        ),
                         onClick = onToggleSpeaker,
-                        modifier = Modifier.testTag("home_live_speaker_chip")
+                        modifier = Modifier.testTag("home_live_private_chip")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (liveCallState.isSpeakerOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                                contentDescription = "Toggle speaker",
+                                imageVector = if (isPrivateMode) Icons.Default.Hearing else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isPrivateMode) "Private earpiece mode ON — tap for loudspeaker" else "Loudspeaker active — tap for Private earpiece mode",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (liveCallState.isSpeakerOn) "Speaker" else "Ear",
-                                style = MaterialTheme.typography.labelMedium
+                                text = if (isPrivateMode) "Private ON" else "Private",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (isPrivateMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (liveCallState.isScreenShareOn) MaterialTheme.colorScheme.primaryContainer else mayaColors.cardSurface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (liveCallState.isScreenShareOn) MaterialTheme.colorScheme.primary else mayaColors.cardBorder
+                        ),
+                        onClick = onToggleScreenShare,
+                        modifier = Modifier.testTag("home_live_screen_share_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Visibility,
+                                contentDescription = "Toggle screen share",
+                                tint = if (liveCallState.isScreenShareOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (liveCallState.isScreenShareOn) "Screen ON" else "Screen",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (liveCallState.isScreenShareOn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }

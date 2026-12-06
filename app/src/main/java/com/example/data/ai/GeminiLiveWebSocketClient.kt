@@ -107,6 +107,22 @@ class GeminiLiveWebSocketClient(
         }
     }
 
+    fun sendVideoFrame(jpegBytes: ByteArray) {
+        val ws = webSocket ?: return
+        if (!active.get() || !setupDone.get() || jpegBytes.isEmpty()) return
+        val b64 = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
+        val frame = JSONObject().put(
+            "realtimeInput",
+            JSONObject().put(
+                "video",
+                JSONObject()
+                    .put("mimeType", "image/jpeg")
+                    .put("data", b64)
+            )
+        )
+        ws.send(frame.toString())
+    }
+
     fun stop() {
         active.set(false)
         setupDone.set(false)
@@ -453,12 +469,16 @@ class GeminiLiveWebSocketClient(
             put(fnDecl("send_sms", "Send SMS or open SMS composer with contact name or phone number and text message.", propStr("phoneNumber", "Contact name or phone number"), propStr("message", "Message text")))
             put(fnDecl("draft_email", "Open email composer with recipient, subject, body.", propStr("toEmail", "Recipient email"), propStr("subject", "Subject"), propStr("body", "Body")))
             put(fnDecl("play_music", "Play or search song in music app.", propStr("query", "Song or artist")))
-            put(fnDecl("open_app", "Open WhatsApp, YouTube, YT Music, Spotify, Chrome, Maps, Camera, Gmail, or Clock.", propStr("target", "App name or URL")))
+            put(fnDecl("open_app", "Open ANY installed app on the phone (Google Play Store, Facebook, Instagram, Telegram, WhatsApp, YouTube, Calculator, Gallery, Games, Chrome, etc.) or URL.", propStr("target", "App name or URL")))
+            put(fnDecl("list_installed_apps", "List installed apps on user's phone matching an optional keyword.", propStr("query", "Optional search filter or empty for all")))
             put(fnDecl("open_device_settings", "Open Wi-Fi, internet, volume, bluetooth, or display settings.", propStr("panel", "Panel name")))
             put(fnDecl("read_notifications", "Read recent WhatsApp messages and phone notifications.", propStr("filterApp", "Optional app filter like WhatsApp or empty for all")))
-            put(fnDecl("read_screen", "Read text currently visible on screen via Accessibility service."))
-            put(fnDecl("tap_screen", "Tap a visible button or UI element on screen by its text label.", propStr("label", "Visible button or item text")))
-            put(fnDecl("system_navigation", "Perform system action: home, back, recents, notifications, scroll down, scroll up, lock, or screenshot.", propStr("action", "System navigation action")))
+            put(fnDecl("see_screen", "Capture and see what is currently on user's phone screen (visual frame + visible buttons/inputs)."))
+            put(fnDecl("read_screen", "Read visible text, buttons, and input boxes on screen via Accessibility service."))
+            put(fnDecl("tap_screen", "Tap a visible button, icon, or UI element on screen by its text or description.", propStr("label", "Visible text or icon label")))
+            put(fnDecl("long_press", "Long-press a visible UI element on screen by its text or description.", propStr("label", "Visible text or element label")))
+            put(fnDecl("type_text", "Type text into an input field or search bar on screen, optionally pressing Search/Send.", propStr("text", "Text to type"), propStr("targetFieldHint", "Optional field hint or empty for focused input"), propBool("submit", "true to press Search/Send after typing")))
+            put(fnDecl("system_navigation", "Perform phone navigation or swipe: home, back, recents, notifications, quick settings, scroll down, scroll up, swipe left, swipe right, lock, or screenshot.", propStr("action", "Navigation or swipe action")))
             put(fnDecl("get_location", "Get user's current approximate coordinates when allowed."))
             put(fnDecl("save_memory", "Save a personal fact or preference in Yaadein.", propStr("fact", "Fact to remember")))
             put(fnDecl("add_journal_note", "Save a quick note in Journal.", propStr("title", "Title"), propStr("content", "Note content")))

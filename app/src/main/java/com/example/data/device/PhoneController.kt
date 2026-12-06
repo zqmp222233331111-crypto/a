@@ -206,10 +206,120 @@ class PhoneController(context: Context) {
         }
     }
 
+    fun listInstalledApps(query: String = ""): DeviceActionResult {
+        val apps = queryLauncherApps()
+        if (apps.isEmpty()) {
+            return DeviceActionResult(false, "Installed apps list nahi mil paayi.")
+        }
+        val clean = query.trim().lowercase()
+        val filtered = if (clean.isBlank()) apps else apps.filter { (label, pkg) ->
+            label.lowercase().contains(clean) || pkg.lowercase().contains(clean)
+        }
+        val shown = filtered.take(35).joinToString(", ") { it.first }
+        return if (shown.isBlank()) {
+            DeviceActionResult(false, "\"$query\" naam ka koi app phone me nahi mila.")
+        } else {
+            DeviceActionResult(true, "Installed apps (${filtered.size}): $shown")
+        }
+    }
+
+    private fun queryLauncherApps(): List<Pair<String, String>> {
+        val pm = appContext.packageManager
+        val mainIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(mainIntent, PackageManager.ResolveInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(mainIntent, 0)
+        }
+        return resolved
+            .mapNotNull { info ->
+                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                val label = info.loadLabel(pm)?.toString()?.trim().orEmpty().ifBlank { pkg }
+                label to pkg
+            }
+            .distinctBy { it.second }
+            .sortedBy { it.first.lowercase() }
+    }
+
+    private fun findAndLaunchInstalledApp(rawQuery: String): DeviceActionResult? {
+        val key = rawQuery.trim().lowercase()
+        if (key.isBlank()) return null
+
+        val normalizedKey = key
+            .replace("app", "")
+            .replace("open", "")
+            .replace("kholo", "")
+            .replace("chalu karo", "")
+            .trim()
+            .ifBlank { key }
+
+        val aliasPackage = when {
+            "play store" in normalizedKey || "google play" in normalizedKey || normalizedKey == "playstore" -> "com.android.vending"
+            normalizedKey == "fb" || "facebook" in normalizedKey -> "com.facebook.katana"
+            "whatsapp" in normalizedKey -> "com.whatsapp"
+            "yt music" in normalizedKey || "youtube music" in normalizedKey -> "com.google.android.apps.youtube.music"
+            "youtube" in normalizedKey -> "com.google.android.youtube"
+            "spotify" in normalizedKey -> "com.spotify.music"
+            "chrome" in normalizedKey || "browser" in normalizedKey -> "com.android.chrome"
+            "gmail" in normalizedKey || normalizedKey == "mail" -> "com.google.android.gm"
+            "instagram" in normalizedKey || normalizedKey == "insta" -> "com.instagram.android"
+            "telegram" in normalizedKey -> "org.telegram.messenger"
+            "messenger" in normalizedKey -> "com.facebook.orca"
+            else -> null
+        }
+
+        val pm = appContext.packageManager
+        if (aliasPackage != null) {
+            val direct = pm.getLaunchIntentForPackage(aliasPackage)
+            if (direct != null) {
+                direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(direct)
+                return DeviceActionResult(true, "$rawQuery khol diya.")
+            }
+        }
+
+        val installed = queryLauncherApps()
+        val compactKey = normalizedKey.replace(" ", "")
+        val match = installed.firstOrNull { (label, _) -> label.equals(normalizedKey, ignoreCase = true) }
+            ?: installed.firstOrNull { (label, _) -> label.replace(" ", "").equals(compactKey, ignoreCase = true) }
+            ?: installed.firstOrNull { (label, _) -> label.lowercase().startsWith(normalizedKey) }
+            ?: installed.firstOrNull { (label, pkg) ->
+                label.lowercase().contains(normalizedKey) ||
+                    pkg.lowercase().contains(compactKey)
+            }
+            ?: run {
+                val tokens = normalizedKey.split(Regex("\\s+")).filter { it.length >= 2 }
+                if (tokens.isEmpty()) null
+                else installed.firstOrNull { (label, _) ->
+                    val low = label.lowercase()
+                    tokens.all { it in low }
+                }
+            }
+
+        if (match != null) {
+            val (label, pkg) = match
+            val launchIntent = pm.getLaunchIntentForPackage(pkg)
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                appContext.startActivity(launchIntent)
+                return DeviceActionResult(true, "$label khol diya.")
+            }
+        }
+        return null
+    }
+
     fun openAppOrTarget(target: String): DeviceActionResult {
-        val key = target.trim().lowercase()
+        val raw = target.trim()
+        val key = raw.lowercase()
         return try {
+            // 1. Try launching any installed app on phone first (Play Store, Facebook, Games, etc.)
+            findAndLaunchInstalledApp(raw)?.let { return it }
+
             when {
+                "play store" in key || "google play" in key -> launchPackageOrUrl("com.android.vending", "https://play.google.com/store", "Google Play Store")
                 "whatsapp" in key -> launchPackageOrUrl("com.whatsapp", "https://wa.me/", "WhatsApp")
                 "yt music" in key || "youtube music" in key -> launchPackageOrUrl("com.google.android.apps.youtube.music", "https://music.youtube.com", "YT Music")
                 "youtube" in key -> launchPackageOrUrl("com.google.android.youtube", "https://www.youtube.com", "YouTube")
@@ -239,18 +349,18 @@ class PhoneController(context: Context) {
                 }
                 "setting" in key -> openSystemPanel("settings")
                 key.startsWith("http://") || key.startsWith("https://") -> {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target.trim())).apply {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(raw)).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     appContext.startActivity(intent)
                     DeviceActionResult(true, "Link khol diya.")
                 }
                 else -> {
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(target)}")).apply {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(raw)}")).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     appContext.startActivity(intent)
-                    DeviceActionResult(true, "Search khol diya: $target")
+                    DeviceActionResult(true, "Search khol diya: $raw")
                 }
             }
         } catch (e: Exception) {
@@ -322,6 +432,19 @@ class PhoneController(context: Context) {
         }
     }
 
+    fun captureScreenForVision(): Pair<DeviceActionResult, ByteArray?> {
+        val service = MayaAccessibilityService.getInstance()
+            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.") to null
+        val jpeg = service.captureScreenJpegBlocking()
+        val text = service.readVisibleText()
+        val msg = buildString {
+            if (jpeg != null) append("Screen screenshot captured (${jpeg.size / 1024} KB). ")
+            if (text.isNotBlank()) append("Screen elements: $text")
+            if (jpeg == null && text.isBlank()) append("Screen capture unavailable.")
+        }.trim()
+        return DeviceActionResult(jpeg != null || text.isNotBlank(), msg) to jpeg
+    }
+
     fun tapOnScreen(label: String): DeviceActionResult {
         val service = MayaAccessibilityService.getInstance()
             ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
@@ -333,13 +456,37 @@ class PhoneController(context: Context) {
         }
     }
 
+    fun longPressOnScreen(label: String): DeviceActionResult {
+        val service = MayaAccessibilityService.getInstance()
+            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+        val ok = service.longPressByText(label)
+        return if (ok) {
+            DeviceActionResult(true, "\"$label\" par long press kar diya.")
+        } else {
+            DeviceActionResult(false, "Screen par \"$label\" element nahi mila.")
+        }
+    }
+
+    fun typeOnScreen(text: String, targetFieldHint: String = "", submit: Boolean = false): DeviceActionResult {
+        val service = MayaAccessibilityService.getInstance()
+            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+        val ok = service.typeText(text, targetFieldHint, submit)
+        return if (ok) {
+            DeviceActionResult(true, "Screen par type kar diya: ${text.take(40)}")
+        } else {
+            DeviceActionResult(false, "Screen par koi editable input box nahi mila.")
+        }
+    }
+
     fun performSystemNavigation(action: String): DeviceActionResult {
         val service = MayaAccessibilityService.getInstance()
             ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
         val clean = action.trim().lowercase()
         val ok = when {
-            "scroll down" in clean || "scroll forward" in clean -> service.scrollScreen(forward = true)
-            "scroll up" in clean || "scroll back" in clean -> service.scrollScreen(forward = false)
+            "scroll down" in clean || "scroll forward" in clean || "swipe down" in clean -> service.swipeDirection("down") || service.scrollScreen(forward = true)
+            "scroll up" in clean || "scroll back" in clean || "swipe up" in clean -> service.swipeDirection("up") || service.scrollScreen(forward = false)
+            "swipe left" in clean || "scroll left" in clean -> service.swipeDirection("left")
+            "swipe right" in clean || "scroll right" in clean -> service.swipeDirection("right")
             else -> service.performGlobalNavigation(clean)
         }
         return if (ok) {

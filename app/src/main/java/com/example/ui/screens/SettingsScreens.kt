@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -153,7 +154,7 @@ fun SettingsHubScreen(
             SettingsSectionEntry(
                 id = "secret",
                 title = "Companion & Secret Settings",
-                subtitle = "Current: ${settings.companionLevel.title} • Friendly, Romantic, Intense (18+)",
+                subtitle = "Current: ${settings.companionLevel.title} • Friendly, Romantic, Intense (18+), Custom",
                 icon = Icons.Default.Favorite,
                 group = "Assistant"
             ),
@@ -772,6 +773,7 @@ fun VoiceEngineScreen(
 fun SecretSettingsScreen(
     settings: UserSettings,
     onSelectCompanionLevel: (CompanionLevel, Boolean) -> Unit,
+    onSaveCustomProfile: (userName: String, relationship: String, description: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val mayaColors = LocalMayaColors.current
@@ -779,6 +781,9 @@ fun SecretSettingsScreen(
     var showAgeStep2 by remember { mutableStateOf(false) }
     var ageCheck1 by remember { mutableStateOf(false) }
     var ageCheck2 by remember { mutableStateOf(false) }
+    var customUserName by remember(settings.userName) { mutableStateOf(settings.userName) }
+    var customRelationship by remember(settings.customRelationship) { mutableStateOf(settings.customRelationship) }
+    var customDescription by remember(settings.customDescription) { mutableStateOf(settings.customDescription) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -885,6 +890,88 @@ fun SecretSettingsScreen(
                         style = MaterialTheme.typography.labelMedium,
                         color = mayaColors.successAccent
                     )
+                }
+            }
+
+            AnimatedVisibility(visible = settings.companionLevel == CompanionLevel.CUSTOM) {
+                FrostedCard(cornerRadius = 22.dp) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text("Custom Companion Setup", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "User-এর নাম, সম্পর্ক এবং বিস্তারিত Custom Description লেখো — Chat ও Live Call দুটোতেই এটি চালু হবে।",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = customUserName,
+                            onValueChange = { customUserName = it },
+                            label = { Text("User-এর নাম ({userName})") },
+                            placeholder = { Text("তোমার নাম লেখো") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_user_name_input")
+                        )
+
+                        OutlinedTextField(
+                            value = customRelationship,
+                            onValueChange = { customRelationship = it },
+                            label = { Text("তোমার সাথে সম্পর্ক ({relationship})") },
+                            placeholder = { Text("যেমন: প্রেমিকা, বউ, বেস্ট ফ্রেন্ড, কঠোর বস...") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_relationship_input")
+                        )
+
+                        OutlinedTextField(
+                            value = customDescription,
+                            onValueChange = { customDescription = it },
+                            label = { Text("Custom Description (বিস্তারিত চরিত্র ও আচরণ)") },
+                            placeholder = { Text("ওর স্বভাব, কথা বলার ধরন, আবেগ, আচরণ ও রিঅ্যাকশন যেভাবে চাও সেভাবে বিস্তারিত লেখো...") },
+                            minLines = 6,
+                            maxLines = 14,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("custom_description_input")
+                        )
+
+                        Button(
+                            onClick = {
+                                onSaveCustomProfile(
+                                    customUserName,
+                                    customRelationship,
+                                    customDescription
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("save_custom_companion_button")
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Custom Mode Save করো")
+                        }
+                    }
                 }
             }
 

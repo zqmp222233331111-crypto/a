@@ -60,6 +60,7 @@ class GeminiLiveWebSocketClient(
     private val active = AtomicBoolean(false)
     private val setupDone = AtomicBoolean(false)
     private val muted = AtomicBoolean(false)
+    private val serverTurnDone = AtomicBoolean(true)
     private var retriedFallback = false
     private var currentSettings = UserSettings()
     private var currentInstruction = ""
@@ -72,6 +73,7 @@ class GeminiLiveWebSocketClient(
         active.set(true)
         setupDone.set(false)
         muted.set(false)
+        serverTurnDone.set(true)
 
         val key = settings.geminiApiKey.trim()
         if (key.isBlank()) {
@@ -171,11 +173,12 @@ class GeminiLiveWebSocketClient(
                 }
                 if (active.get()) {
                     stop()
+                    val isErrorClose = !setupDone.get() || (code != 1000 && code != 1001) || reason.isNotBlank()
                     onStateUpdate(
                         LiveCallUiState(
-                            status = if (setupDone.get()) LiveCallStatus.IDLE else LiveCallStatus.ERROR,
-                            statusLabel = if (setupDone.get()) "Call samapt hua" else "Live call connect nahi ho paaya",
-                            errorMessage = if (setupDone.get()) null else reason.ifBlank { "Live session closed ($code)" }
+                            status = if (isErrorClose) LiveCallStatus.ERROR else LiveCallStatus.IDLE,
+                            statusLabel = if (isErrorClose) "Live call disconnect ho gaya" else "Call samapt hua",
+                            errorMessage = if (isErrorClose) reason.ifBlank { "Live session closed ($code)" } else null
                         )
                     )
                 }
@@ -206,6 +209,19 @@ class GeminiLiveWebSocketClient(
         if (!active.get()) return
         try {
             val json = JSONObject(raw)
+            val errObj = json.optJSONObject("error")
+            if (errObj != null) {
+                val msg = errObj.optString("message").ifBlank { "Gemini Live server error" }
+                stop()
+                onStateUpdate(
+                    LiveCallUiState(
+                        status = LiveCallStatus.ERROR,
+                        statusLabel = "Live call error",
+                        errorMessage = msg
+                    )
+                )
+                return
+            }
             if (json.has("setupComplete")) {
                 if (setupDone.compareAndSet(false, true)) {
                     startAudioPipeline(ws)
@@ -218,6 +234,7 @@ class GeminiLiveWebSocketClient(
             val serverContent = json.optJSONObject("serverContent")
             if (serverContent != null) {
                 if (serverContent.optBoolean("interrupted", false)) {
+                    serverTurnDone.set(true)
                     onModelSpeakingChanged(false)
                     audioQueue.clear()
                     runCatching {
@@ -236,6 +253,7 @@ class GeminiLiveWebSocketClient(
                         if (mime.startsWith("audio/") && b64.isNotBlank()) {
                             val pcm = Base64.decode(b64, Base64.DEFAULT)
                             if (pcm.isNotEmpty()) {
+                                serverTurnDone.set(false)
                                 onModelSpeakingChanged(true)
                                 audioQueue.offer(pcm)
                             }
@@ -243,7 +261,10 @@ class GeminiLiveWebSocketClient(
                     }
                 }
                 if (serverContent.optBoolean("turnComplete", false)) {
-                    onModelSpeakingChanged(false)
+                    serverTurnDone.set(true)
+                    if (audioQueue.isEmpty()) {
+                        onModelSpeakingChanged(false)
+                    }
                 }
             }
 
@@ -332,69 +353,88 @@ class GeminiLiveWebSocketClient(
             track.play()
 
             while (isActive && active.get()) {
-                val chunk = runCatching { audioQueue.poll(150, TimeUnit.MILLISECONDS) }.getOrNull()
+                val chunk = runCatching { audioQueue.poll(120, TimeUnit.MILLISECONDS) }.getOrNull()
                 if (chunk != null && chunk.isNotEmpty()) {
                     runCatching { track.write(chunk, 0, chunk.size) }
+                } else if (serverTurnDone.get() && audioQueue.isEmpty()) {
+                    onModelSpeakingChanged(false)
                 }
             }
         }
 
         captureJob?.cancel()
         captureJob = callScope.launch(Dispatchers.IO) {
-            val minIn = AudioRecord.getMinBufferSize(
-                INPUT_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(3200)
+            try {
+                val minIn = AudioRecord.getMinBufferSize(
+                    INPUT_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(3200)
 
-            val rec = runCatching {
-                AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                val primaryRec = runCatching {
+                    AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        INPUT_SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minIn * 2
+                    )
+                }.getOrNull()?.takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+
+                val rec = primaryRec ?: AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
                     INPUT_SAMPLE_RATE,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     minIn * 2
                 )
-            }.getOrNull() ?: AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                INPUT_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minIn * 2
-            )
 
-            audioRecord = rec
-            if (AcousticEchoCanceler.isAvailable()) {
-                echoCanceler = runCatching {
-                    AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
-                }.getOrNull()
-            }
-            if (NoiseSuppressor.isAvailable()) {
-                noiseSuppressor = runCatching {
-                    NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
-                }.getOrNull()
-            }
+                if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                    rec.release()
+                    stop()
+                    onStateUpdate(
+                        LiveCallUiState(
+                            status = LiveCallStatus.ERROR,
+                            statusLabel = "Microphone initialize nahi ho paaya",
+                            errorMessage = "AudioRecord initialize fail hua. Mic permission check karein."
+                        )
+                    )
+                    return@launch
+                }
 
-            rec.startRecording()
-            val buffer = ByteArray(1280) // 40ms @ 16kHz 16-bit mono
+                audioRecord = rec
+                if (AcousticEchoCanceler.isAvailable()) {
+                    echoCanceler = runCatching {
+                        AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
+                    }.getOrNull()
+                }
+                if (NoiseSuppressor.isAvailable()) {
+                    noiseSuppressor = runCatching {
+                        NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+                    }.getOrNull()
+                }
 
-            while (isActive && active.get()) {
-                val read = rec.read(buffer, 0, buffer.size)
-                if (read > 0 && !muted.get()) {
-                    val b64 = Base64.encodeToString(buffer, 0, read, Base64.NO_WRAP)
-                    val frame = JSONObject().put(
-                        "realtimeInput",
-                        JSONObject().put(
-                            "mediaChunks",
-                            JSONArray().put(
+                rec.startRecording()
+                val buffer = ByteArray(1280) // 40ms @ 16kHz 16-bit mono
+
+                while (isActive && active.get()) {
+                    val read = rec.read(buffer, 0, buffer.size)
+                    if (read > 0 && !muted.get()) {
+                        val b64 = Base64.encodeToString(buffer, 0, read, Base64.NO_WRAP)
+                        val frame = JSONObject().put(
+                            "realtimeInput",
+                            JSONObject().put(
+                                "audio",
                                 JSONObject()
                                     .put("mimeType", "audio/pcm;rate=$INPUT_SAMPLE_RATE")
                                     .put("data", b64)
                             )
                         )
-                    )
-                    ws.send(frame.toString())
+                        ws.send(frame.toString())
+                    }
                 }
+            } catch (e: Exception) {
+                Log.e(WS_TAG, "Mic capture pipeline error", e)
             }
         }
     }

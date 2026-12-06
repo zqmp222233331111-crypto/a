@@ -25,8 +25,10 @@ object GeminiRestClient {
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    private const val PRIMARY_REST_MODEL = "gemini-2.5-flash"
-    private const val FALLBACK_REST_MODEL = "gemini-2.5-flash-lite"
+    private val REST_MODELS_PRIORITY = listOf(
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash"
+    )
 
     suspend fun generateText(
         apiKey: String,
@@ -41,10 +43,13 @@ object GeminiRestClient {
         }
 
         val payloadJson = buildPayloadJson(systemInstruction, history, userPrompt, bitmap)
-        val primary = callModel(cleanKey, PRIMARY_REST_MODEL, payloadJson)
-        if (primary.isSuccess) return@withContext primary
-
-        callModel(cleanKey, FALLBACK_REST_MODEL, payloadJson)
+        var primaryFailure: Result<String>? = null
+        for (model in REST_MODELS_PRIORITY) {
+            val res = callModel(cleanKey, model, payloadJson)
+            if (res.isSuccess) return@withContext res
+            if (primaryFailure == null) primaryFailure = res
+        }
+        primaryFailure ?: Result.failure(IllegalStateException("No Gemini model succeeded."))
     }
 
     private fun buildPayloadJson(

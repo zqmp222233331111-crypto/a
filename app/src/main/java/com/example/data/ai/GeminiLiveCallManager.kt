@@ -2,7 +2,9 @@ package com.example.data.ai
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.Build
 import android.util.Log
 import com.example.data.device.PhoneController
 import com.example.data.remote.MemoryDoc
@@ -274,6 +276,9 @@ class GeminiLiveCallManager(
         }
         withContext(Dispatchers.Main) {
             runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    audioManager.clearCommunicationDevice()
+                }
                 @Suppress("DEPRECATION")
                 audioManager.isSpeakerphoneOn = false
                 audioManager.mode = AudioManager.MODE_NORMAL
@@ -284,6 +289,17 @@ class GeminiLiveCallManager(
     private fun configureAudioForCall(speakerOn: Boolean) {
         runCatching {
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (speakerOn) {
+                    val speakerDevice = audioManager.availableCommunicationDevices
+                        .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                    if (speakerDevice != null) {
+                        audioManager.setCommunicationDevice(speakerDevice)
+                    }
+                } else {
+                    audioManager.clearCommunicationDevice()
+                }
+            }
             @Suppress("DEPRECATION")
             audioManager.isSpeakerphoneOn = speakerOn
         }

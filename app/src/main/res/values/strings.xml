@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Maya</string>
-    <string name="firebase_notice_banner">Live Gemini AI &amp; Cloud Sync active • Free &amp; Unlimited with Firebase AI Logic.</string>
+    <string name="firebase_notice_banner">Live Gemini AI active • Free &amp; Unlimited.</string>
     <string name="sample_badge">Restored</string>
     <string name="free_unlimited_badge">Free &amp; Unlimited • All Modes Unlocked</string>
     <string name="privacy_memory_rule">Passwords, OTP, PIN aur card numbers kabhi save nahi hote. Tumhari yaadein tumhare Google account ke saath securely sync rehti hain.</string>

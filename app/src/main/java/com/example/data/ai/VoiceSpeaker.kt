@@ -52,8 +52,11 @@ import java.util.concurrent.TimeUnit
 private const val TTS_TAG = "GeminiVoiceSpeaker"
 private const val PRIMARY_TTS_MODEL = "gemini-3.8-flash-tts"
 private const val FALLBACK_TTS_MODEL = "gemini-3.8-flash-lite-tts"
-private const val REST_TTS_PRIMARY_MODEL = "gemini-2.5-flash-preview-tts"
-private const val REST_TTS_FALLBACK_MODEL = "gemini-2.5-pro-preview-tts"
+private val REST_TTS_MODELS_PRIORITY = listOf(
+    "gemini-3.8-flash-tts",
+    "gemini-3.8-flash-lite-tts",
+    "gemini-2.5-flash-preview-tts"
+)
 private const val TTS_PRIMARY_TIMEOUT_MS = 20_000L
 private const val TTS_FALLBACK_TIMEOUT_MS = 25_000L
 
@@ -281,42 +284,52 @@ class VoiceSpeaker(
             )
             .toString()
 
-        val first = callRestTts(cleanKey, REST_TTS_PRIMARY_MODEL, payload)
-        if (first != null) return@withContext first
-        callRestTts(cleanKey, REST_TTS_FALLBACK_MODEL, payload)
+        var firstError: String? = null
+        for (model in REST_TTS_MODELS_PRIORITY) {
+            val (audio, err) = callRestTts(cleanKey, model, payload)
+            if (audio != null) return@withContext audio
+            if (firstError == null && !err.isNullOrBlank()) firstError = err
+        }
+        if (!firstError.isNullOrBlank()) {
+            throw IllegalStateException(firstError)
+        }
+        null
     }
 
-    private fun callRestTts(apiKey: String, model: String, payload: String): ByteArray? {
+    private fun callRestTts(apiKey: String, model: String, payload: String): Pair<ByteArray?, String?> {
         return try {
             val req = Request.Builder()
                 .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    Log.w(TTS_TAG, "REST TTS $model failed with HTTP ${resp.code}")
-                    return null
-                }
                 val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    val errMsg = runCatching {
+                        JSONObject(raw).optJSONObject("error")?.optString("message")
+                    }.getOrNull().orEmpty().ifBlank { "HTTP ${resp.code}" }
+                    Log.w(TTS_TAG, "REST TTS $model failed: $errMsg")
+                    return null to errMsg
+                }
                 val json = JSONObject(raw)
                 val parts = json.optJSONArray("candidates")
                     ?.optJSONObject(0)
                     ?.optJSONObject("content")
                     ?.optJSONArray("parts")
-                    ?: return null
+                    ?: return null to "Gemini TTS returned no audio parts."
                 for (i in 0 until parts.length()) {
                     val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
                     val b64 = inline.optString("data")
                     if (b64.isBlank()) continue
                     val mime = inline.optString("mimeType", "audio/L16;codec=pcm;rate=24000")
                     val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    return wrapPcmAsWavIfNeeded(bytes, mime)
+                    return wrapPcmAsWavIfNeeded(bytes, mime) to null
                 }
-                null
+                null to "Gemini TTS returned empty audio."
             }
         } catch (e: Exception) {
             Log.w(TTS_TAG, "REST TTS error on $model", e)
-            null
+            null to (e.localizedMessage ?: "REST TTS error")
         }
     }
 

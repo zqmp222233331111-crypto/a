@@ -274,7 +274,8 @@ data class UserSettings(
     val biometricLockEnabled: Boolean = false,
     val activeSubAgentId: String = SubAgentRole.GENERAL.id,
     val weatherCity: String = "Dhaka",
-    val darkThemeOverride: Boolean? = null
+    val darkThemeOverride: Boolean? = null,
+    val geminiApiKey: String = ""
 )
 
 data class WeatherSummary(

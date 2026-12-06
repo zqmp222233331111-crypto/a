@@ -2,6 +2,9 @@ package com.example.data.ai
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
@@ -37,6 +40,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
+import java.util.Locale
+import java.util.UUID
 
 private const val TTS_TAG = "GeminiVoiceSpeaker"
 private const val PRIMARY_TTS_MODEL = "gemini-3.8-flash-tts"
@@ -44,7 +49,10 @@ private const val FALLBACK_TTS_MODEL = "gemini-3.8-flash-lite-tts"
 private const val TTS_PRIMARY_TIMEOUT_MS = 20_000L
 private const val TTS_FALLBACK_TIMEOUT_MS = 25_000L
 
-class VoiceSpeaker(context: Context) {
+class VoiceSpeaker(
+    context: Context,
+    private val useFirebaseAiLogic: Boolean = true
+) {
     private val appContext = context.applicationContext
     private val aiBackend by lazy {
         Firebase.ai(backend = GenerativeBackend.googleAI())
@@ -52,6 +60,8 @@ class VoiceSpeaker(context: Context) {
 
     private var mediaPlayer: MediaPlayer? = null
     private var currentJob: Job? = null
+    private var localTts: TextToSpeech? = null
+    private var localTtsReady: Boolean = false
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -64,16 +74,25 @@ class VoiceSpeaker(context: Context) {
         persona: AssistantPersona = AssistantPersona.MAYA,
         companionLevel: CompanionLevel = CompanionLevel.FRIENDLY,
         scope: CoroutineScope,
-        onError: (String) -> Unit = {}
+        onError: (String) -> Unit = {},
+        onFinished: () -> Unit = {}
     ) {
         val cleanedText = text
             .replace(Regex("```[\\s\\S]*?```"), "Code block generated.")
             .replace(Regex("[*_#`]+"), "")
             .trim()
             .take(1500)
-        if (cleanedText.isBlank()) return
+        if (cleanedText.isBlank()) {
+            onFinished()
+            return
+        }
 
         stop()
+        if (!useFirebaseAiLogic) {
+            speakWithAndroidTts(cleanedText, voiceProfile, language, onError, onFinished)
+            return
+        }
+
         currentJob = scope.launch {
             _isSpeaking.value = true
             try {
@@ -90,18 +109,18 @@ class VoiceSpeaker(context: Context) {
                     onError("Gemini TTS returned empty audio.")
                     return@launch
                 }
-                playWavBytes(wavBytes, onError)
+                playWavBytes(wavBytes, onError, onFinished)
             } catch (e: TimeoutCancellationException) {
                 _isSpeaking.value = false
                 Log.e(TTS_TAG, "Gemini TTS timed out", e)
-                onError("Voice generation timed out. Please try again.")
+                speakWithAndroidTts(cleanedText, voiceProfile, language, onError, onFinished)
             } catch (e: CancellationException) {
                 _isSpeaking.value = false
                 throw e
             } catch (e: Exception) {
                 _isSpeaking.value = false
-                Log.e(TTS_TAG, "Gemini TTS synthesis failed", e)
-                onError(e.localizedMessage ?: "Voice synthesis failed.")
+                Log.e(TTS_TAG, "Gemini TTS synthesis failed; falling back to device TTS", e)
+                speakWithAndroidTts(cleanedText, voiceProfile, language, onError, onFinished)
             }
         }
     }
@@ -199,7 +218,11 @@ class VoiceSpeaker(context: Context) {
         return part?.inlineData
     }
 
-    private suspend fun playWavBytes(wavBytes: ByteArray, onError: (String) -> Unit) {
+    private suspend fun playWavBytes(
+        wavBytes: ByteArray,
+        onError: (String) -> Unit,
+        onFinished: () -> Unit = {}
+    ) {
         withContext(Dispatchers.IO) {
             val tempFile = File(appContext.cacheDir, "maya_tts_${System.currentTimeMillis()}.wav")
             tempFile.writeBytes(wavBytes)
@@ -214,12 +237,14 @@ class VoiceSpeaker(context: Context) {
                             tempFile.delete()
                             release()
                             mediaPlayer = null
+                            onFinished()
                         }
                         setOnErrorListener { _, what, extra ->
                             Log.e(TTS_TAG, "MediaPlayer playback error: $what / $extra")
                             _isSpeaking.value = false
                             tempFile.delete()
                             onError("Audio playback failed.")
+                            onFinished()
                             true
                         }
                         prepare()
@@ -230,7 +255,66 @@ class VoiceSpeaker(context: Context) {
                     _isSpeaking.value = false
                     tempFile.delete()
                     onError(e.localizedMessage ?: "Audio playback failed.")
+                    onFinished()
                 }
+            }
+        }
+    }
+
+    private fun speakWithAndroidTts(
+        text: String,
+        voiceProfile: VoiceProfile,
+        language: AppLanguage,
+        onError: (String) -> Unit,
+        onFinished: () -> Unit
+    ) {
+        _isSpeaking.value = true
+        val locale = Locale.forLanguageTag(language.localeTag)
+        val utteranceId = UUID.randomUUID().toString()
+
+        fun dispatchSpeak(engine: TextToSpeech) {
+            engine.language = locale
+            engine.setPitch(voiceProfile.pitch)
+            engine.setSpeechRate(voiceProfile.speechRate)
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {
+                    _isSpeaking.value = true
+                }
+                override fun onDone(id: String?) {
+                    _isSpeaking.value = false
+                    onFinished()
+                }
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String?) {
+                    _isSpeaking.value = false
+                    onFinished()
+                }
+            })
+            val params = Bundle().apply {
+                putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+            }
+            val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+            if (res == TextToSpeech.ERROR) {
+                _isSpeaking.value = false
+                onError("Device TTS failed.")
+                onFinished()
+            }
+        }
+
+        val existing = localTts
+        if (existing != null && localTtsReady) {
+            dispatchSpeak(existing)
+            return
+        }
+
+        localTts = TextToSpeech(appContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                localTtsReady = true
+                localTts?.let { dispatchSpeak(it) }
+            } else {
+                _isSpeaking.value = false
+                onError("Text-to-Speech unavailable on device.")
+                onFinished()
             }
         }
     }
@@ -247,10 +331,20 @@ class VoiceSpeaker(context: Context) {
         } catch (_: Exception) {
         }
         mediaPlayer = null
+        try {
+            localTts?.stop()
+        } catch (_: Exception) {
+        }
         _isSpeaking.value = false
     }
 
     fun shutdown() {
         stop()
+        try {
+            localTts?.shutdown()
+        } catch (_: Exception) {
+        }
+        localTts = null
+        localTtsReady = false
     }
 }

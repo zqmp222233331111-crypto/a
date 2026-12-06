@@ -41,7 +41,8 @@ data class UserProfileDoc(
         appLockPin: String,
         biometricLockEnabled: Boolean = false,
         activeSubAgentId: String = SubAgentRole.GENERAL.id,
-        darkThemeOverride: Boolean?
+        darkThemeOverride: Boolean?,
+        geminiApiKey: String = ""
     ): UserSettings = UserSettings(
         userName = userName.ifBlank { "dost" },
         userGender = UserGender.fromId(userGender),
@@ -62,7 +63,8 @@ data class UserProfileDoc(
         biometricLockEnabled = biometricLockEnabled,
         activeSubAgentId = activeSubAgentId.ifBlank { SubAgentRole.GENERAL.id },
         weatherCity = weatherCity.ifBlank { "Dhaka" },
-        darkThemeOverride = darkThemeOverride
+        darkThemeOverride = darkThemeOverride,
+        geminiApiKey = geminiApiKey
     )
 }
 

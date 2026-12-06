@@ -43,6 +43,7 @@ class UserPreferencesRepository(private val context: Context) {
         val ACTIVE_SUB_AGENT_ID = stringPreferencesKey("active_sub_agent_id")
         val WEATHER_CITY = stringPreferencesKey("weather_city")
         val DARK_THEME_MODE = stringPreferencesKey("dark_theme_mode")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -71,7 +72,8 @@ class UserPreferencesRepository(private val context: Context) {
             biometricLockEnabled = prefs[Keys.BIOMETRIC_LOCK_ENABLED] ?: false,
             activeSubAgentId = prefs[Keys.ACTIVE_SUB_AGENT_ID] ?: SubAgentRole.GENERAL.id,
             weatherCity = prefs[Keys.WEATHER_CITY]?.ifBlank { "Dhaka" } ?: "Dhaka",
-            darkThemeOverride = darkOverride
+            darkThemeOverride = darkOverride,
+            geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: ""
         )
     }
 
@@ -80,7 +82,8 @@ class UserPreferencesRepository(private val context: Context) {
         gender: UserGender,
         phoneNumber: String,
         musicApp: MusicAppChoice,
-        favoriteSong: String
+        favoriteSong: String,
+        geminiApiKey: String? = null
     ) {
         context.dataStore.edit { prefs ->
             prefs[Keys.USER_NAME] = userName.trim().ifBlank { "dost" }
@@ -88,6 +91,9 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.PHONE_NUMBER] = phoneNumber.trim()
             prefs[Keys.MUSIC_APP] = musicApp.id
             prefs[Keys.FAVORITE_SONG] = favoriteSong.trim().ifBlank { "Kesariya" }
+            if (geminiApiKey != null) {
+                prefs[Keys.GEMINI_API_KEY] = geminiApiKey.trim()
+            }
         }
     }
 

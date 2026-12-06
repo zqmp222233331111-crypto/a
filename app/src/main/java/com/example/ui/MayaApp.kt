@@ -164,40 +164,20 @@ fun MayaApp(auth: FirebaseAuth? = null) {
 
     if (resolvedAuth == null) {
         MayaTheme {
-            MayaAtmosphericBackground {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = "Firebase configuration required",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(44.dp)
-                            )
-                            Text(
-                                text = "Firebase Configuration Missing",
-                                style = MaterialTheme.typography.titleLarge
-                            )
-                            Text(
-                                text = "Is APK me google-services.json shamil nahi hua hai. GitHub Repo Settings -> Secrets -> Actions me GOOGLE_SERVICES_JSON add karke dobara build karein, ya AI Studio se seedha APK download karein.",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-                }
+            key("local_device_user") {
+                val viewModel: MayaViewModel = viewModel(
+                    key = "local_device_user",
+                    factory = MayaViewModel.provideFactory(
+                        currentUserId = "local_device_user",
+                        displayName = null,
+                        useLocalStoreOnly = true
+                    )
+                )
+                AuthenticatedMayaApp(
+                    userEmail = "On-Device Mode",
+                    viewModel = viewModel,
+                    isLocalMode = true
+                )
             }
         }
         return
@@ -224,7 +204,8 @@ fun MayaApp(auth: FirebaseAuth? = null) {
         )
         AuthenticatedMayaApp(
             userEmail = user.email ?: user.displayName,
-            viewModel = viewModel
+            viewModel = viewModel,
+            isLocalMode = false
         )
     }
 }
@@ -232,7 +213,8 @@ fun MayaApp(auth: FirebaseAuth? = null) {
 @Composable
 private fun AuthenticatedMayaApp(
     userEmail: String?,
-    viewModel: MayaViewModel
+    viewModel: MayaViewModel,
+    isLocalMode: Boolean = false
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
@@ -354,6 +336,7 @@ private fun AuthenticatedMayaApp(
                 MayaDrawerContent(
                     assistantName = settings.assistantName,
                     userEmail = userEmail,
+                    isLocalMode = isLocalMode,
                     onSearchClick = { navigateDrawerRoute(MayaRoutes.SETTINGS) },
                     onStartLiveCall = {
                         scope.launch { drawerState.close() }
@@ -656,6 +639,7 @@ private fun AuthenticatedMayaApp(
                                     SettingsHubScreen(
                                         settings = settings,
                                         userEmail = userEmail,
+                                        isLocalMode = isLocalMode,
                                         onSignOut = ::handleSignOut,
                                         onNavigateSection = { section ->
                                             val route = when (section) {
@@ -678,8 +662,8 @@ private fun AuthenticatedMayaApp(
                                 composable(MayaRoutes.SETTINGS_PERSONAL) {
                                     PersonalSettingsScreen(
                                         settings = settings,
-                                        onSave = { n, g, p, m, s ->
-                                            viewModel.updatePersonal(n, g, p, m, s)
+                                        onSave = { n, g, p, m, s, key ->
+                                            viewModel.updatePersonal(n, g, p, m, s, key)
                                         }
                                     )
                                 }
@@ -751,6 +735,7 @@ private fun AuthenticatedMayaApp(
 private fun MayaDrawerContent(
     assistantName: String,
     userEmail: String?,
+    isLocalMode: Boolean,
     onSearchClick: () -> Unit,
     onStartLiveCall: () -> Unit,
     onNavigate: (String) -> Unit,
@@ -848,7 +833,9 @@ private fun MayaDrawerContent(
             DrawerPill(Icons.Default.Lock, "Privacy Policy") { onNavigate(MayaRoutes.PRIVACY) }
             DrawerPill(Icons.Default.Info, "About") { onNavigate(MayaRoutes.ABOUT) }
             DrawerPill(Icons.Default.Notifications, "Notifications") { onNavigate(MayaRoutes.NOTIFICATIONS) }
-            DrawerPill(Icons.AutoMirrored.Filled.Logout, "Sign Out", onClick = onSignOut)
+            if (!isLocalMode) {
+                DrawerPill(Icons.AutoMirrored.Filled.Logout, "Sign Out", onClick = onSignOut)
+            }
         }
     }
 }

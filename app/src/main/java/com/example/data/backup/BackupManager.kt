@@ -1,8 +1,8 @@
 package com.example.data.backup
 
 import com.example.data.remote.ChatMessageDoc
-import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.JournalDoc
+import com.example.data.remote.MayaDataRepository
 import com.example.data.remote.MemoryDoc
 import com.example.data.remote.RuleDoc
 import com.squareup.moshi.JsonClass
@@ -53,7 +53,7 @@ data class ChatBackupItem(
     val timestamp: Long
 )
 
-class BackupManager(private val firestoreRepo: FirestoreRepository) {
+class BackupManager(private val dataRepo: MayaDataRepository) {
     private val moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
         .build()
@@ -111,16 +111,16 @@ class BackupManager(private val firestoreRepo: FirestoreRepository) {
                 ?: return Result.failure(IllegalArgumentException("Invalid backup file"))
             var count = 0
             payload.memories.forEach {
-                if (firestoreRepo.addMemory(userId, it.category, it.content, it.isPinned).isSuccess) count++
+                if (dataRepo.addMemory(userId, it.category, it.content, it.isPinned).isSuccess) count++
             }
             payload.journals.forEach {
-                if (firestoreRepo.addJournalEntry(userId, it.title, it.content, it.moodLabel, it.moodEmoji, it.moodSubtext).isSuccess) count++
+                if (dataRepo.addJournalEntry(userId, it.title, it.content, it.moodLabel, it.moodEmoji, it.moodSubtext).isSuccess) count++
             }
             payload.rules.forEach {
-                if (firestoreRepo.addRule(userId, it.ruleText, it.isEnabled).isSuccess) count++
+                if (dataRepo.addRule(userId, it.ruleText, it.isEnabled).isSuccess) count++
             }
             payload.chats.forEach {
-                if (firestoreRepo.addChatMessage(
+                if (dataRepo.addChatMessage(
                         userId = userId,
                         role = it.role,
                         text = it.text,

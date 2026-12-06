@@ -22,10 +22,12 @@ import com.example.data.connectors.ConnectorsRepository
 import com.example.data.connectors.GitHubRepoSummary
 import com.example.data.device.DeviceActionResult
 import com.example.data.device.PhoneController
+import com.example.data.local.LocalMayaRepository
 import com.example.data.prefs.UserPreferencesRepository
 import com.example.data.remote.ChatMessageDoc
 import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.JournalDoc
+import com.example.data.remote.MayaDataRepository
 import com.example.data.remote.MemoryDoc
 import com.example.data.remote.NotificationDoc
 import com.example.data.remote.RuleDoc
@@ -42,6 +44,7 @@ import com.example.model.VoiceCatalog
 import com.example.model.VoiceEngineMode
 import com.example.model.VoiceProfile
 import com.example.model.WeatherSummary
+import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -69,17 +72,18 @@ class MayaViewModel(
     private val appContext: Context,
     private val currentUserId: String,
     private val initialDisplayName: String?,
-    private val firestoreRepo: FirestoreRepository,
+    private val firestoreRepo: MayaDataRepository,
     private val prefsRepo: UserPreferencesRepository,
     private val weatherRepo: WeatherRepository,
     val aiRepository: AiRepository,
-    private val voiceSpeaker: VoiceSpeaker
+    private val voiceSpeaker: VoiceSpeaker,
+    private val useFirebaseAiLogic: Boolean = true
 ) : ViewModel() {
 
     private val backupManager = BackupManager(firestoreRepo)
     private val phoneController = PhoneController(appContext)
     private val connectorsRepo = ConnectorsRepository()
-    private val liveCallManager = GeminiLiveCallManager(appContext, phoneController)
+    private val liveCallManager = GeminiLiveCallManager(appContext, phoneController, voiceSpeaker, useFirebaseAiLogic)
 
     private fun <T> unwrapFirestoreError(error: Throwable): Throwable {
         val firestoreError = generateSequence(error) { it.cause }
@@ -104,7 +108,8 @@ class MayaViewModel(
             appLockPin = localPrefs.appLockPin,
             biometricLockEnabled = localPrefs.biometricLockEnabled,
             activeSubAgentId = localPrefs.activeSubAgentId,
-            darkThemeOverride = localPrefs.darkThemeOverride
+            darkThemeOverride = localPrefs.darkThemeOverride,
+            geminiApiKey = localPrefs.geminiApiKey
         ) ?: localPrefs
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
 
@@ -524,13 +529,19 @@ class MayaViewModel(
         gender: UserGender,
         phoneNumber: String,
         musicApp: MusicAppChoice,
-        favoriteSong: String
+        favoriteSong: String,
+        geminiApiKey: String = ""
     ) {
         val cleanName = userName.trim().ifBlank { "dost" }.take(50)
         val cleanPhone = phoneNumber.trim().take(30)
         val cleanSong = favoriteSong.trim().take(100)
+        val cleanKey = geminiApiKey.trim()
         viewModelScope.launch {
-            prefsRepo.updatePersonal(cleanName, gender, cleanPhone, musicApp, cleanSong)
+            prefsRepo.updatePersonal(cleanName, gender, cleanPhone, musicApp, cleanSong, cleanKey)
+            if (!useFirebaseAiLogic) {
+                _statusMessage.value = "Personal details saved on device!"
+                return@launch
+            }
             firestoreRepo.updateProfileFields(
                 currentUserId,
                 mapOf(
@@ -853,23 +864,31 @@ class MayaViewModel(
     companion object {
         fun provideFactory(
             currentUserId: String,
-            displayName: String?
+            displayName: String?,
+            useLocalStoreOnly: Boolean = false
         ): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val hasFirebase = !useLocalStoreOnly && FirebaseApp.getApps(app).isNotEmpty()
+                val dataRepo: MayaDataRepository = if (hasFirebase) {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    FirestoreRepository(FirebaseFirestore.getInstance(databaseId))
+                } else {
+                    LocalMayaRepository(app.applicationContext)
+                }
+                val speaker = VoiceSpeaker(app.applicationContext, useFirebaseAiLogic = hasFirebase)
                 MayaViewModel(
                     appContext = app.applicationContext,
                     currentUserId = currentUserId,
                     initialDisplayName = displayName,
-                    firestoreRepo = FirestoreRepository(db),
+                    firestoreRepo = dataRepo,
                     prefsRepo = UserPreferencesRepository(app.applicationContext),
                     weatherRepo = WeatherRepository(),
-                    aiRepository = FirebaseAiRepository(),
-                    voiceSpeaker = VoiceSpeaker(app.applicationContext)
+                    aiRepository = FirebaseAiRepository(useFirebaseAiLogic = hasFirebase),
+                    voiceSpeaker = speaker,
+                    useFirebaseAiLogic = hasFirebase
                 )
             }
         }

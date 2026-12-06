@@ -59,11 +59,22 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "deadline exceeded",
 )
 
-class FirebaseAiRepository : AiRepository {
+class FirebaseAiRepository(
+    private val useFirebaseAiLogic: Boolean = true
+) : AiRepository {
     override val isLiveGeminiConnected: Boolean = true
 
     private val aiBackend by lazy {
         Firebase.ai(backend = GenerativeBackend.googleAI())
+    }
+
+    private fun missingKeyMessage(settings: UserSettings): String = when (settings.language) {
+        AppLanguage.BANGLA, AppLanguage.BANGLISH ->
+            "AI উত্তর পেতে Settings -> Personal এ গিয়ে আপনার Gemini API Key বসান, অথবা AI Studio থেকে সরাসরি APK ডাউনলোড করুন।"
+        AppLanguage.HINDI, AppLanguage.HINGLISH ->
+            "AI reply ke liye Settings -> Personal me apna Gemini API key paste karein, ya AI Studio se APK download karein."
+        AppLanguage.ENGLISH ->
+            "Paste your Gemini API key in Settings -> Personal to enable AI replies, or build the APK from AI Studio."
     }
 
     private val sensitivePattern = Regex(
@@ -141,6 +152,35 @@ class FirebaseAiRepository : AiRepository {
         val effectiveLevel = if (minorDetected) CompanionLevel.FRIENDLY else settings.companionLevel
         val sysPrompt = buildSystemInstruction(settings, effectiveLevel, memories, rules, minorDetected)
 
+        if (!useFirebaseAiLogic) {
+            if (settings.geminiApiKey.isBlank()) {
+                emit(AiStreamEvent.Error(missingKeyMessage(settings)))
+                return@flow
+            }
+            val restHistory = history.takeLast(14)
+                .filter { it.text.isNotBlank() }
+                .map { RestChatTurn(role = if (it.role == "user") "user" else "model", text = it.text) }
+            GeminiRestClient.generateText(
+                apiKey = settings.geminiApiKey,
+                systemInstruction = sysPrompt,
+                history = restHistory,
+                userPrompt = prompt,
+                bitmap = attachedBitmap
+            ).onSuccess { reply ->
+                emit(AiStreamEvent.Delta(reply))
+                emit(
+                    AiStreamEvent.Completed(
+                        finalText = reply,
+                        isSamplePlaceholder = false,
+                        minorProtectionTriggered = minorDetected
+                    )
+                )
+            }.onFailure { err ->
+                emit(AiStreamEvent.Error(err.localizedMessage ?: "Gemini API request failed."))
+            }
+            return@flow
+        }
+
         val chatHistory: List<Content> = history
             .takeLast(14)
             .filter { it.text.isNotBlank() }
@@ -211,6 +251,26 @@ class FirebaseAiRepository : AiRepository {
             rules = emptyList(),
             minorDetected = false
         )
+        if (!useFirebaseAiLogic) {
+            if (settings.geminiApiKey.isBlank()) {
+                emit(AiStreamEvent.Error(missingKeyMessage(settings)))
+                return@flow
+            }
+            GeminiRestClient.generateText(
+                apiKey = settings.geminiApiKey,
+                systemInstruction = sysPrompt,
+                history = emptyList(),
+                userPrompt = prompt.ifBlank { "Analyze and explain this image clearly." },
+                bitmap = scanBitmap
+            ).onSuccess { reply ->
+                emit(AiStreamEvent.Delta(reply))
+                emit(AiStreamEvent.Completed(finalText = reply))
+            }.onFailure { err ->
+                emit(AiStreamEvent.Error(err.localizedMessage ?: "Vision scan failed."))
+            }
+            return@flow
+        }
+
         val multimodalContent = content("user") {
             image(scanBitmap)
             text(prompt.ifBlank { "Analyze and explain this image clearly." })
@@ -255,6 +315,25 @@ class FirebaseAiRepository : AiRepository {
             If HTML is requested, produce a complete standalone <!DOCTYPE html> document with embedded CSS so it previews cleanly.
         """.trimIndent()
 
+        if (!useFirebaseAiLogic) {
+            if (settings.geminiApiKey.isBlank()) {
+                emit(AiStreamEvent.Error(missingKeyMessage(settings)))
+                return@flow
+            }
+            GeminiRestClient.generateText(
+                apiKey = settings.geminiApiKey,
+                systemInstruction = sysPrompt,
+                history = emptyList(),
+                userPrompt = "Write complete $languageLabel code for: $prompt"
+            ).onSuccess { reply ->
+                emit(AiStreamEvent.Delta(reply))
+                emit(AiStreamEvent.Completed(finalText = reply))
+            }.onFailure { err ->
+                emit(AiStreamEvent.Error(err.localizedMessage ?: "Code generation failed."))
+            }
+            return@flow
+        }
+
         try {
             val fullText = runWithFallback(sysPrompt) { model ->
                 val buffer = StringBuilder()
@@ -292,6 +371,25 @@ class FirebaseAiRepository : AiRepository {
             You are ${settings.assistantName} (${settings.persona.displayName}), playing "$gameTitle" with ${settings.userName}.
             Respond in ${settings.language.label} with playful energy, evaluate the player's move/answer, and present the next exciting round or riddle concisely.
         """.trimIndent()
+
+        if (!useFirebaseAiLogic) {
+            if (settings.geminiApiKey.isBlank()) {
+                emit(AiStreamEvent.Error(missingKeyMessage(settings)))
+                return@flow
+            }
+            GeminiRestClient.generateText(
+                apiKey = settings.geminiApiKey,
+                systemInstruction = sysPrompt,
+                history = emptyList(),
+                userPrompt = "Game: $gameTitle\nPlayer move: $userMove"
+            ).onSuccess { reply ->
+                emit(AiStreamEvent.Delta(reply))
+                emit(AiStreamEvent.Completed(finalText = reply))
+            }.onFailure { err ->
+                emit(AiStreamEvent.Error(err.localizedMessage ?: "Game move failed."))
+            }
+            return@flow
+        }
 
         try {
             val fullText = runWithFallback(sysPrompt) { model ->
@@ -336,6 +434,25 @@ class FirebaseAiRepository : AiRepository {
             minorDetected = minorDetected
         )
         val fullSystem = if (systemDirective.isBlank()) basePrompt else "$basePrompt\n\n$systemDirective"
+        if (!useFirebaseAiLogic) {
+            if (settings.geminiApiKey.isBlank()) {
+                emit(AiStreamEvent.Error(missingKeyMessage(settings)))
+                return@flow
+            }
+            GeminiRestClient.generateText(
+                apiKey = settings.geminiApiKey,
+                systemInstruction = fullSystem,
+                history = emptyList(),
+                userPrompt = userPrompt
+            ).onSuccess { reply ->
+                emit(AiStreamEvent.Delta(reply))
+                emit(AiStreamEvent.Completed(finalText = reply, minorProtectionTriggered = minorDetected))
+            }.onFailure { err ->
+                emit(AiStreamEvent.Error(err.localizedMessage ?: "Request failed."))
+            }
+            return@flow
+        }
+
         try {
             val fullText = runWithFallback(fullSystem) { model ->
                 val buffer = StringBuilder()

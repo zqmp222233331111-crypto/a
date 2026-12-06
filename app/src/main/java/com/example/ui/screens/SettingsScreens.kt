@@ -50,6 +50,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -86,6 +88,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
@@ -114,6 +117,7 @@ data class SettingsSectionEntry(
 fun SettingsHubScreen(
     settings: UserSettings,
     userEmail: String? = null,
+    isLocalMode: Boolean = false,
     onSignOut: () -> Unit = {},
     onNavigateSection: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -127,8 +131,8 @@ fun SettingsHubScreen(
         listOf(
             SettingsSectionEntry(
                 id = "personal",
-                title = "Personal & Music",
-                subtitle = "${settings.userName} • ${settings.userGender.label} • ${settings.musicApp.label}",
+                title = "Personal, Music & Keys",
+                subtitle = "${settings.userName} • ${settings.musicApp.label} • ${if (settings.geminiApiKey.isNotBlank()) "Gemini Key Set" else "API Key"}",
                 icon = Icons.Default.Person,
                 group = "Profile"
             ),
@@ -289,7 +293,7 @@ fun SettingsHubScreen(
             }
 
             Text(
-                text = "GOOGLE ACCOUNT",
+                text = if (isLocalMode) "STORAGE MODE" else "GOOGLE ACCOUNT",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp)
@@ -303,26 +307,28 @@ fun SettingsHubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = userEmail?.takeIf { it.isNotBlank() } ?: "Google Cloud Sync Active",
+                            text = if (isLocalMode) "On-Device Mode Active" else (userEmail?.takeIf { it.isNotBlank() } ?: "Google Cloud Sync Active"),
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = "Yaadein, chats aur settings securely synced",
+                            text = if (isLocalMode) "Data phone me save hai • Personal me Gemini key de sakte hain" else "Yaadein, chats aur settings securely synced",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.testTag("settings_sign_out_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sign Out")
+                    if (!isLocalMode) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            modifier = Modifier.testTag("settings_sign_out_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Sign Out")
+                        }
                     }
                 }
             }
@@ -336,7 +342,7 @@ fun SettingsHubScreen(
 @Composable
 fun PersonalSettingsScreen(
     settings: UserSettings,
-    onSave: (String, UserGender, String, MusicAppChoice, String) -> Unit,
+    onSave: (String, UserGender, String, MusicAppChoice, String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var name by remember(settings.userName) { mutableStateOf(settings.userName) }
@@ -344,6 +350,8 @@ fun PersonalSettingsScreen(
     var phone by remember(settings.phoneNumber) { mutableStateOf(settings.phoneNumber) }
     var musicApp by remember(settings.musicApp) { mutableStateOf(settings.musicApp) }
     var favoriteSong by remember(settings.favoriteSong) { mutableStateOf(settings.favoriteSong) }
+    var geminiApiKey by remember(settings.geminiApiKey) { mutableStateOf(settings.geminiApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -425,8 +433,40 @@ fun PersonalSettingsScreen(
                 }
             }
 
+            FrostedCard(cornerRadius = 22.dp) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Gemini API Key (Optional)", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "GitHub APK use karne par AI chat aur voice chalane ke liye apna free Gemini key yahan save karein (sirf aapke phone me rehta hai).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = geminiApiKey,
+                        onValueChange = { geminiApiKey = it },
+                        placeholder = { Text("AIza...") },
+                        singleLine = true,
+                        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showApiKey = !showApiKey }) {
+                                Icon(
+                                    imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showApiKey) "Hide key" else "Show key"
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("personal_gemini_key_field")
+                    )
+                }
+            }
+
             Button(
-                onClick = { onSave(name, gender, phone, musicApp, favoriteSong) },
+                onClick = { onSave(name, gender, phone, musicApp, favoriteSong, geminiApiKey) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

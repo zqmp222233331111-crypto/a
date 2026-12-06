@@ -70,7 +70,9 @@ data class LiveCallUiState(
 @OptIn(PublicPreviewAPI::class)
 class GeminiLiveCallManager(
     context: Context,
-    private val phoneController: PhoneController
+    private val phoneController: PhoneController,
+    private val voiceSpeaker: VoiceSpeaker,
+    private val useFirebaseAiLogic: Boolean = true
 ) {
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -85,6 +87,20 @@ class GeminiLiveCallManager(
 
     private val _uiState = MutableStateFlow(LiveCallUiState())
     val uiState: StateFlow<LiveCallUiState> = _uiState.asStateFlow()
+
+    private val restLiveLoop = RestLiveCallLoop(
+        appContext = appContext,
+        phoneController = phoneController,
+        voiceSpeaker = voiceSpeaker,
+        callScope = callScope,
+        onStateUpdate = { next ->
+            _uiState.value = next.copy(
+                elapsedSeconds = _uiState.value.elapsedSeconds,
+                isSpeakerOn = _uiState.value.isSpeakerOn
+            )
+        },
+        onStartTimer = { startTimer() }
+    )
 
     @SuppressLint("MissingPermission")
     fun startCall(
@@ -113,6 +129,17 @@ class GeminiLiveCallManager(
             lastDeviceAction = null,
             errorMessage = null
         )
+
+        if (!useFirebaseAiLogic) {
+            configureAudioForCall(speakerOn = true)
+            restLiveLoop.start(
+                settings = settings,
+                memories = memories,
+                rules = rules,
+                systemInstruction = buildLiveSystemInstruction(settings, memories, rules)
+            )
+            return
+        }
 
         connectJob = callScope.launch {
             try {
@@ -156,6 +183,11 @@ class GeminiLiveCallManager(
 
     @SuppressLint("MissingPermission")
     fun toggleMute() {
+        if (!useFirebaseAiLogic) {
+            val nextMuted = !_uiState.value.isMuted
+            restLiveLoop.setMuted(nextMuted)
+            return
+        }
         val session = activeSession ?: return
         val currentMuted = _uiState.value.isMuted
         callScope.launch {
@@ -203,6 +235,7 @@ class GeminiLiveCallManager(
     }
 
     private suspend fun cleanupSessionResources() {
+        restLiveLoop.stop()
         val session = activeSession
         activeSession = null
         if (session != null) {

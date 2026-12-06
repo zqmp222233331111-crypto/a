@@ -29,7 +29,7 @@ import kotlinx.coroutines.tasks.await
 class FirestoreRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : MayaDataRepository {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -57,7 +57,7 @@ class FirestoreRepository(
         return firestoreError ?: error
     }
 
-    fun observeProfile(userId: String): Flow<UserProfileDoc?> =
+    override fun observeProfile(userId: String): Flow<UserProfileDoc?> =
         db.collection("users").document(userId)
             .snapshots()
             .map { snap ->
@@ -73,7 +73,7 @@ class FirestoreRepository(
                 throw unwrapped
             }
 
-    fun observeChats(userId: String): Flow<List<ChatMessageDoc>> =
+    override fun observeChats(userId: String): Flow<List<ChatMessageDoc>> =
         db.collection("users").document(userId).collection("chats")
             .orderBy("createdAt", Query.Direction.ASCENDING)
             .snapshots()
@@ -87,7 +87,7 @@ class FirestoreRepository(
                 throw unwrapped
             }
 
-    fun observeMemories(userId: String): Flow<List<MemoryDoc>> =
+    override fun observeMemories(userId: String): Flow<List<MemoryDoc>> =
         db.collection("users").document(userId).collection("memories")
             .snapshots()
             .map { snap ->
@@ -103,7 +103,7 @@ class FirestoreRepository(
                 throw unwrapped
             }
 
-    fun observeJournals(userId: String): Flow<List<JournalDoc>> =
+    override fun observeJournals(userId: String): Flow<List<JournalDoc>> =
         db.collection("users").document(userId).collection("journals")
             .snapshots()
             .map { snap ->
@@ -116,7 +116,7 @@ class FirestoreRepository(
                 throw unwrapped
             }
 
-    fun observeRules(userId: String): Flow<List<RuleDoc>> =
+    override fun observeRules(userId: String): Flow<List<RuleDoc>> =
         db.collection("users").document(userId).collection("rules")
             .snapshots()
             .map { snap ->
@@ -129,7 +129,7 @@ class FirestoreRepository(
                 throw unwrapped
             }
 
-    fun observeNotifications(userId: String): Flow<List<NotificationDoc>> =
+    override fun observeNotifications(userId: String): Flow<List<NotificationDoc>> =
         db.collection("users").document(userId).collection("notifications")
             .snapshots()
             .map { snap ->
@@ -142,7 +142,7 @@ class FirestoreRepository(
                 throw unwrapped
             }
 
-    suspend fun ensureInitialUserData(userId: String, displayName: String?): Result<Unit> {
+    override suspend fun ensureInitialUserData(userId: String, displayName: String?): Result<Unit> {
         val profilePath = "users/$userId"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -208,7 +208,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun updateProfileFields(userId: String, updates: Map<String, Any>): Result<Unit> {
+    override suspend fun updateProfileFields(userId: String, updates: Map<String, Any>): Result<Unit> {
         val path = "users/$userId"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -225,14 +225,14 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun addChatMessage(
+    override suspend fun addChatMessage(
         userId: String,
         role: String,
         text: String,
         imageUri: String?,
         personaId: String,
         companionLevelId: String,
-        restoredFromBackup: Boolean = false
+        restoredFromBackup: Boolean
     ): Result<String> {
         var path = "users/$userId/chats"
         return try {
@@ -261,7 +261,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun clearChatMessages(userId: String): Result<Unit> {
+    override suspend fun clearChatMessages(userId: String): Result<Unit> {
         val path = "users/$userId/chats"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -278,11 +278,11 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun addMemory(
+    override suspend fun addMemory(
         userId: String,
         category: String,
         content: String,
-        pinned: Boolean = false
+        pinned: Boolean
     ): Result<String> {
         var path = "users/$userId/memories"
         return try {
@@ -310,7 +310,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun toggleMemoryPin(userId: String, memoryId: String, newPinned: Boolean): Result<Unit> {
+    override suspend fun toggleMemoryPin(userId: String, memoryId: String, newPinned: Boolean): Result<Unit> {
         val path = "users/$userId/memories/$memoryId"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -327,7 +327,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun deleteMemory(userId: String, memoryId: String): Result<Unit> {
+    override suspend fun deleteMemory(userId: String, memoryId: String): Result<Unit> {
         val path = "users/$userId/memories/$memoryId"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -343,7 +343,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun addJournalEntry(
+    override suspend fun addJournalEntry(
         userId: String,
         title: String,
         content: String,
@@ -377,7 +377,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun deleteJournalEntry(userId: String, journalId: String): Result<Unit> {
+    override suspend fun deleteJournalEntry(userId: String, journalId: String): Result<Unit> {
         val path = "users/$userId/journals/$journalId"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -393,7 +393,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun addRule(userId: String, ruleText: String, enabled: Boolean = true): Result<String> {
+    override suspend fun addRule(userId: String, ruleText: String, enabled: Boolean): Result<String> {
         var path = "users/$userId/rules"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -418,7 +418,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun toggleRule(userId: String, ruleId: String, newEnabled: Boolean): Result<Unit> {
+    override suspend fun toggleRule(userId: String, ruleId: String, newEnabled: Boolean): Result<Unit> {
         val path = "users/$userId/rules/$ruleId"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -435,7 +435,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun deleteRule(userId: String, ruleId: String): Result<Unit> {
+    override suspend fun deleteRule(userId: String, ruleId: String): Result<Unit> {
         val path = "users/$userId/rules/$ruleId"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -451,7 +451,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun addNotification(userId: String, title: String, message: String): Result<String> {
+    override suspend fun addNotification(userId: String, title: String, message: String): Result<String> {
         var path = "users/$userId/notifications"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -475,7 +475,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun markAllNotificationsRead(userId: String): Result<Unit> {
+    override suspend fun markAllNotificationsRead(userId: String): Result<Unit> {
         val path = "users/$userId/notifications"
         return try {
             val uid = requireSignedInOwner(userId)
@@ -502,7 +502,7 @@ class FirestoreRepository(
         }
     }
 
-    fun observeSkills(userId: String): Flow<List<SkillDoc>> =
+    override fun observeSkills(userId: String): Flow<List<SkillDoc>> =
         db.collection("users").document(userId).collection("skills")
             .snapshots()
             .map { snap ->
@@ -515,7 +515,7 @@ class FirestoreRepository(
                 throw unwrapped
             }
 
-    suspend fun addSkill(
+    override suspend fun addSkill(
         userId: String,
         title: String,
         category: String,
@@ -550,7 +550,7 @@ class FirestoreRepository(
         }
     }
 
-    suspend fun deleteSkill(userId: String, skillId: String): Result<Unit> {
+    override suspend fun deleteSkill(userId: String, skillId: String): Result<Unit> {
         val path = "users/$userId/skills/$skillId"
         return try {
             val uid = requireSignedInOwner(userId)

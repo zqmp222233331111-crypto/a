@@ -275,7 +275,8 @@ data class UserSettings(
     val activeSubAgentId: String = SubAgentRole.GENERAL.id,
     val weatherCity: String = "Dhaka",
     val darkThemeOverride: Boolean? = null,
-    val geminiApiKey: String = ""
+    val geminiApiKey: String = "",
+    val setupCompleted: Boolean = false
 )
 
 data class WeatherSummary(

@@ -48,6 +48,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -55,8 +56,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 private const val VM_TAG = "MayaViewModel"
 
@@ -83,7 +89,14 @@ class MayaViewModel(
     private val backupManager = BackupManager(firestoreRepo)
     private val phoneController = PhoneController(appContext)
     private val connectorsRepo = ConnectorsRepository()
-    private val liveCallManager = GeminiLiveCallManager(appContext, phoneController, voiceSpeaker, useFirebaseAiLogic)
+    private val liveCallManager = GeminiLiveCallManager(appContext, phoneController, useFirebaseAiLogic)
+    private val keyVerifyClient = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .build()
+
+    private val _hasLoadedPrefs = MutableStateFlow(false)
+    val hasLoadedPrefs: StateFlow<Boolean> = _hasLoadedPrefs.asStateFlow()
 
     private fun <T> unwrapFirestoreError(error: Throwable): Throwable {
         val firestoreError = generateSequence(error) { it.cause }
@@ -101,7 +114,7 @@ class MayaViewModel(
             Log.w(VM_TAG, "Error observing profile", root)
             emit(null)
         },
-        prefsRepo.settingsFlow
+        prefsRepo.settingsFlow.onEach { _hasLoadedPrefs.value = true }
     ) { remoteProfile, localPrefs ->
         remoteProfile?.toUserSettings(
             appLockEnabled = localPrefs.appLockEnabled,
@@ -110,7 +123,7 @@ class MayaViewModel(
             activeSubAgentId = localPrefs.activeSubAgentId,
             darkThemeOverride = localPrefs.darkThemeOverride,
             geminiApiKey = localPrefs.geminiApiKey
-        ) ?: localPrefs
+        )?.copy(setupCompleted = localPrefs.setupCompleted) ?: localPrefs
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
 
     val chatMessages: StateFlow<List<ChatMessageDoc>> = firestoreRepo.observeChats(currentUserId)
@@ -207,12 +220,53 @@ class MayaViewModel(
     init {
         viewModelScope.launch {
             val local = prefsRepo.settingsFlow.first()
+            _hasLoadedPrefs.value = true
             _isUnlocked.value = !local.appLockEnabled || local.appLockPin.isBlank()
             firestoreRepo.ensureInitialUserData(currentUserId, initialDisplayName)
                 .onFailure { err ->
                     _statusMessage.value = err.localizedMessage ?: "Cloud profile initialization failed."
                 }
             refreshWeather(settings.value.weatherCity)
+        }
+    }
+
+    suspend fun verifyAndSaveGeminiApiKey(rawKey: String): Result<String> {
+        val cleanKey = rawKey.trim()
+        if (cleanKey.length < 20) {
+            return Result.failure(IllegalArgumentException("সঠিক Gemini API Key পেস্ট করুন।"))
+        }
+        return withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models?key=$cleanKey")
+                    .get()
+                    .build()
+                keyVerifyClient.newCall(request).execute().use { resp ->
+                    if (resp.isSuccessful || resp.code == 429) {
+                        prefsRepo.setGeminiApiKey(cleanKey)
+                        Result.success(cleanKey)
+                    } else if (resp.code in listOf(400, 401, 403)) {
+                        Result.failure(
+                            IllegalArgumentException("API Key সঠিক নয় (Code ${resp.code})। উপরে বাটন থেকে নতুন Key তৈরি করে দিন।")
+                        )
+                    } else {
+                        prefsRepo.setGeminiApiKey(cleanKey)
+                        Result.success(cleanKey)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(
+                    IllegalArgumentException("নেটওয়ার্ক চেক করে আবার চেষ্টা করুন (${e.localizedMessage ?: "offline"})।")
+                )
+            }
+        }
+    }
+
+    fun completeSetup(completed: Boolean = true) {
+        viewModelScope.launch {
+            prefsRepo.setSetupCompleted(completed)
         }
     }
 
@@ -406,6 +460,7 @@ class MayaViewModel(
             engineMode = current.voiceEngineMode,
             persona = current.persona,
             companionLevel = current.companionLevel,
+            geminiApiKey = current.geminiApiKey,
             scope = viewModelScope,
             onError = { msg -> _statusMessage.value = msg }
         )
@@ -425,6 +480,7 @@ class MayaViewModel(
             engineMode = current.voiceEngineMode,
             persona = current.persona,
             companionLevel = current.companionLevel,
+            geminiApiKey = current.geminiApiKey,
             scope = viewModelScope,
             onError = { msg -> _statusMessage.value = msg }
         )

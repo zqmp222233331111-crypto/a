@@ -1,10 +1,15 @@
 package com.example.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +46,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -74,6 +81,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -83,6 +91,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.data.ai.LiveCallStatus
 import com.example.firebase.authStateFlow
 import com.example.firebase.signOut
 import com.example.ui.components.BottomNavTab
@@ -100,6 +109,7 @@ import com.example.ui.screens.ConnectorsScreen
 import com.example.ui.screens.GamesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.JournalScreen
+import com.example.ui.screens.MayaSetupFlowScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.PersonalSettingsScreen
 import com.example.ui.screens.PhoneControlScreen
@@ -112,7 +122,6 @@ import com.example.ui.screens.SecretSettingsScreen
 import com.example.ui.screens.SettingsHubScreen
 import com.example.ui.screens.SkillsScreen
 import com.example.ui.screens.SubAgentsScreen
-import com.example.ui.screens.VoiceAssistantSheet
 import com.example.ui.screens.VoiceEngineScreen
 import com.example.ui.screens.YaadeinScreen
 import com.example.ui.theme.LocalMayaColors
@@ -149,6 +158,7 @@ object MayaRoutes {
     const val SETTINGS_VOICE = "settings_voice"
     const val SETTINGS_SECRET = "settings_secret"
     const val SETTINGS_PRIVACY = "settings_privacy"
+    const val SETTINGS_PERMISSIONS = "settings_permissions"
 }
 
 @Composable
@@ -217,6 +227,7 @@ private fun AuthenticatedMayaApp(
     isLocalMode: Boolean = false
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val hasLoadedPrefs by viewModel.hasLoadedPrefs.collectAsStateWithLifecycle()
     val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
     val chatMessages by viewModel.chatMessages.collectAsStateWithLifecycle()
     val streamingChatText by viewModel.streamingChatText.collectAsStateWithLifecycle()
@@ -242,6 +253,26 @@ private fun AuthenticatedMayaApp(
     val darkTheme = settings.darkThemeOverride ?: isSystemInDarkTheme()
 
     MayaTheme(darkTheme = darkTheme) {
+        if (isLocalMode && !hasLoadedPrefs) {
+            MayaAtmosphericBackground {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            return@MayaTheme
+        }
+
+        if (isLocalMode && !settings.setupCompleted) {
+            MayaSetupFlowScreen(
+                assistantName = settings.assistantName,
+                initialApiKey = settings.geminiApiKey,
+                initialStep = 1,
+                onVerifyAndSaveKey = { key -> viewModel.verifyAndSaveGeminiApiKey(key) },
+                onFinishSetup = { viewModel.completeSetup(true) }
+            )
+            return@MayaTheme
+        }
+
         if (!isUnlocked && settings.appLockEnabled && settings.appLockPin.isNotBlank()) {
             PinLockScreen(
                 assistantName = settings.assistantName,
@@ -260,7 +291,20 @@ private fun AuthenticatedMayaApp(
         val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
         val scope = rememberCoroutineScope()
         val snackbarHostState = remember { SnackbarHostState() }
-        var showVoiceSheet by remember { mutableStateOf(false) }
+        val liveActive = liveCallState.status == LiveCallStatus.ACTIVE ||
+            liveCallState.status == LiveCallStatus.CONNECTING
+
+        val micPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            if (granted) {
+                viewModel.startLiveCall()
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Live call ke liye Microphone permission zaroori hai.")
+                }
+            }
+        }
 
         LaunchedEffect(statusMessage) {
             val msg = statusMessage
@@ -301,6 +345,7 @@ private fun AuthenticatedMayaApp(
             MayaRoutes.SETTINGS_VOICE -> "Voice engine"
             MayaRoutes.SETTINGS_SECRET -> "Secret settings"
             MayaRoutes.SETTINGS_PRIVACY -> "App Lock & Backup"
+            MayaRoutes.SETTINGS_PERMISSIONS -> "Permissions & Background"
             else -> settings.assistantName
         }
 
@@ -318,6 +363,32 @@ private fun AuthenticatedMayaApp(
             scope.launch { drawerState.close() }
             navController.navigate(route) {
                 launchSingleTop = true
+            }
+        }
+
+        fun triggerDirectLiveCall(toggleStopIfActive: Boolean = true) {
+            if (liveActive) {
+                if (toggleStopIfActive) viewModel.endLiveCall()
+                return
+            }
+            if (isLocalMode && settings.geminiApiKey.isBlank()) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Pehle apni Gemini API Key add karein.")
+                }
+                viewModel.completeSetup(false)
+                return
+            }
+            if (currentRoute != MayaRoutes.HOME) {
+                navigateTopLevel(MayaRoutes.HOME)
+            }
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                viewModel.startLiveCall()
+            } else {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
         }
 
@@ -340,7 +411,7 @@ private fun AuthenticatedMayaApp(
                     onSearchClick = { navigateDrawerRoute(MayaRoutes.SETTINGS) },
                     onStartLiveCall = {
                         scope.launch { drawerState.close() }
-                        showVoiceSheet = true
+                        triggerDirectLiveCall(toggleStopIfActive = true)
                     },
                     onNavigate = ::navigateDrawerRoute,
                     onSignOut = {
@@ -360,12 +431,15 @@ private fun AuthenticatedMayaApp(
                                 containerColor = LocalMayaColors.current.cardSurface.copy(alpha = 0.95f),
                                 header = {
                                     FloatingActionButton(
-                                        onClick = { showVoiceSheet = true },
+                                        onClick = { triggerDirectLiveCall(toggleStopIfActive = true) },
                                         containerColor = MaterialTheme.colorScheme.primary,
                                         contentColor = Color.White,
                                         modifier = Modifier.padding(vertical = 8.dp)
                                     ) {
-                                        Icon(Icons.Default.Mic, contentDescription = "Voice Assistant")
+                                        Icon(
+                                            imageVector = if (liveActive) Icons.Default.Stop else Icons.Default.Mic,
+                                            contentDescription = if (liveActive) "Stop Live Call" else "Start Live Call"
+                                        )
                                     }
                                 },
                                 modifier = Modifier
@@ -421,9 +495,9 @@ private fun AuthenticatedMayaApp(
                                 if (!isWideScreen && isPrimaryTab) {
                                     MayaBottomBar(
                                         currentRoute = currentRoute,
-                                        isListening = false,
+                                        isListening = liveActive,
                                         onNavigateTab = { tab -> navigateTopLevel(tab.route) },
-                                        onVoiceOrbClick = { showVoiceSheet = true }
+                                        onVoiceOrbClick = { triggerDirectLiveCall(toggleStopIfActive = true) }
                                     )
                                 }
                             }
@@ -440,9 +514,17 @@ private fun AuthenticatedMayaApp(
                                         settings = settings,
                                         weather = weather,
                                         latestJournal = journalEntries.firstOrNull(),
-                                        isListening = false,
+                                        liveCallState = liveCallState,
                                         isSpeaking = isSpeaking,
-                                        onOrbClick = { showVoiceSheet = true },
+                                        onOrbClick = {
+                                            if (liveActive) {
+                                                viewModel.toggleLiveMute()
+                                            } else {
+                                                triggerDirectLiveCall(toggleStopIfActive = false)
+                                            }
+                                        },
+                                        onToggleMute = { viewModel.toggleLiveMute() },
+                                        onToggleSpeaker = { viewModel.toggleLiveSpeaker() },
                                         onOpenJournal = { navController.navigate(MayaRoutes.JOURNAL) },
                                         onOpenMoodLogger = { navController.navigate(MayaRoutes.JOURNAL) },
                                         onStartStudyChat = {
@@ -505,7 +587,7 @@ private fun AuthenticatedMayaApp(
                                         onSendMessage = { viewModel.sendChatMessage(it) },
                                         onSpeakMessage = { viewModel.speakText(it) },
                                         onStopSpeaking = { viewModel.stopSpeaking() },
-                                        onOpenVoiceOverlay = { showVoiceSheet = true },
+                                        onOpenVoiceOverlay = { triggerDirectLiveCall(toggleStopIfActive = true) },
                                         onClearChat = { viewModel.clearChatHistory() },
                                         onOpenModesSettings = { navController.navigate(MayaRoutes.SETTINGS_ASSISTANT) }
                                     )
@@ -652,6 +734,7 @@ private fun AuthenticatedMayaApp(
                                                 "ai_email" -> MayaRoutes.AI_EMAIL
                                                 "phone_control" -> MayaRoutes.PHONE_CONTROL
                                                 "connectors" -> MayaRoutes.CONNECTORS
+                                                "permissions" -> MayaRoutes.SETTINGS_PERMISSIONS
                                                 else -> MayaRoutes.SETTINGS_PRIVACY
                                             }
                                             navController.navigate(route)
@@ -703,27 +786,20 @@ private fun AuthenticatedMayaApp(
                                         onImportBackup = { viewModel.importBackupFromUri(it) }
                                     )
                                 }
+
+                                composable(MayaRoutes.SETTINGS_PERMISSIONS) {
+                                    MayaSetupFlowScreen(
+                                        assistantName = settings.assistantName,
+                                        initialApiKey = settings.geminiApiKey,
+                                        initialStep = 2,
+                                        isFromSettings = true,
+                                        onVerifyAndSaveKey = { key -> viewModel.verifyAndSaveGeminiApiKey(key) },
+                                        onFinishSetup = { navController.popBackStack() },
+                                        onBackFromSettings = { navController.popBackStack() }
+                                    )
+                                }
                             }
                         }
-                    }
-
-                    if (showVoiceSheet) {
-                        val lastAssistant = chatMessages.lastOrNull { it.role == "assistant" }?.text
-                        VoiceAssistantSheet(
-                            settings = settings,
-                            isSpeaking = isSpeaking,
-                            latestAssistantText = lastAssistant,
-                            liveCallState = liveCallState,
-                            onStartLiveCall = { viewModel.startLiveCall() },
-                            onToggleLiveMute = { viewModel.toggleLiveMute() },
-                            onToggleLiveSpeaker = { viewModel.toggleLiveSpeaker() },
-                            onEndLiveCall = { viewModel.endLiveCall() },
-                            onSendVoicePrompt = { spoken ->
-                                viewModel.sendChatMessage(spoken, speakReply = true)
-                            },
-                            onStopSpeaking = { viewModel.stopSpeaking() },
-                            onDismiss = { showVoiceSheet = false }
-                        )
                     }
                 }
             }

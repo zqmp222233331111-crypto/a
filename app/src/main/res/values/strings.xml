@@ -11,4 +11,6 @@
     <string name="nav_yaadein">Yaadein</string>
     <string name="nav_chat">Chat</string>
     <string name="nav_voice">Speak with Maya</string>
+    <string name="accessibility_service_description">Allows Maya to read visible screen text, tap controls, and navigate your phone when you ask during voice commands.</string>
+    <string name="notification_listener_label">Maya Notification Reader</string>
 </resources>

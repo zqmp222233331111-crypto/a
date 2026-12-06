@@ -2,9 +2,7 @@ package com.example.data.ai
 
 import android.content.Context
 import android.media.MediaPlayer
-import android.os.Bundle
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
 import android.util.Log
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
@@ -39,13 +37,23 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.Locale
-import java.util.UUID
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
 
 private const val TTS_TAG = "GeminiVoiceSpeaker"
 private const val PRIMARY_TTS_MODEL = "gemini-3.8-flash-tts"
 private const val FALLBACK_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+private const val REST_TTS_PRIMARY_MODEL = "gemini-2.5-flash-preview-tts"
+private const val REST_TTS_FALLBACK_MODEL = "gemini-2.5-pro-preview-tts"
 private const val TTS_PRIMARY_TIMEOUT_MS = 20_000L
 private const val TTS_FALLBACK_TIMEOUT_MS = 25_000L
 
@@ -57,11 +65,13 @@ class VoiceSpeaker(
     private val aiBackend by lazy {
         Firebase.ai(backend = GenerativeBackend.googleAI())
     }
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .build()
 
     private var mediaPlayer: MediaPlayer? = null
     private var currentJob: Job? = null
-    private var localTts: TextToSpeech? = null
-    private var localTtsReady: Boolean = false
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -73,6 +83,7 @@ class VoiceSpeaker(
         engineMode: VoiceEngineMode = VoiceEngineMode.AGENTIC,
         persona: AssistantPersona = AssistantPersona.MAYA,
         companionLevel: CompanionLevel = CompanionLevel.FRIENDLY,
+        geminiApiKey: String = "",
         scope: CoroutineScope,
         onError: (String) -> Unit = {},
         onFinished: () -> Unit = {}
@@ -88,39 +99,70 @@ class VoiceSpeaker(
         }
 
         stop()
-        if (!useFirebaseAiLogic) {
-            speakWithAndroidTts(cleanedText, voiceProfile, language, onError, onFinished)
-            return
-        }
-
         currentJob = scope.launch {
             _isSpeaking.value = true
             try {
-                val wavBytes = synthesizeSpeechWithFailover(
-                    text = cleanedText,
-                    voiceProfile = voiceProfile,
-                    language = language,
-                    engineMode = engineMode,
-                    persona = persona,
-                    companionLevel = companionLevel
-                )
+                val wavBytes = if (useFirebaseAiLogic) {
+                    try {
+                        synthesizeSpeechWithFailover(
+                            text = cleanedText,
+                            voiceProfile = voiceProfile,
+                            language = language,
+                            engineMode = engineMode,
+                            persona = persona,
+                            companionLevel = companionLevel
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (geminiApiKey.isNotBlank()) {
+                            synthesizeSpeechViaRest(
+                                apiKey = geminiApiKey,
+                                text = cleanedText,
+                                voiceProfile = voiceProfile,
+                                persona = persona,
+                                companionLevel = companionLevel
+                            )
+                        } else {
+                            throw e
+                        }
+                    }
+                } else {
+                    if (geminiApiKey.isBlank()) {
+                        _isSpeaking.value = false
+                        onError("Gemini voice ke liye API key add karein.")
+                        onFinished()
+                        return@launch
+                    }
+                    synthesizeSpeechViaRest(
+                        apiKey = geminiApiKey,
+                        text = cleanedText,
+                        voiceProfile = voiceProfile,
+                        persona = persona,
+                        companionLevel = companionLevel
+                    )
+                }
+
                 if (wavBytes == null || wavBytes.isEmpty()) {
                     _isSpeaking.value = false
-                    onError("Gemini TTS returned empty audio.")
+                    onError("Gemini voice audio empty aaya.")
+                    onFinished()
                     return@launch
                 }
                 playWavBytes(wavBytes, onError, onFinished)
             } catch (e: TimeoutCancellationException) {
                 _isSpeaking.value = false
                 Log.e(TTS_TAG, "Gemini TTS timed out", e)
-                speakWithAndroidTts(cleanedText, voiceProfile, language, onError, onFinished)
+                onError("Gemini voice timed out. Please try again.")
+                onFinished()
             } catch (e: CancellationException) {
                 _isSpeaking.value = false
                 throw e
             } catch (e: Exception) {
                 _isSpeaking.value = false
-                Log.e(TTS_TAG, "Gemini TTS synthesis failed; falling back to device TTS", e)
-                speakWithAndroidTts(cleanedText, voiceProfile, language, onError, onFinished)
+                Log.e(TTS_TAG, "Gemini TTS synthesis failed", e)
+                onError(e.localizedMessage ?: "Gemini voice playback failed.")
+                onFinished()
             }
         }
     }
@@ -159,22 +201,7 @@ class VoiceSpeaker(
             AppLanguage.ENGLISH -> "en-US"
         }
 
-        val styleDescription = buildString {
-            append(voiceProfile.styleLabel)
-            append(", ")
-            append(
-                when (persona) {
-                    AssistantPersona.MAYA -> "warm and expressive"
-                    AssistantPersona.FRIDAY -> "clear and focused"
-                    AssistantPersona.VENOM -> "bold and confident"
-                    AssistantPersona.JARVIS -> "calm and articulate"
-                }
-            )
-            if (companionLevel != CompanionLevel.FRIENDLY) {
-                append(", affectionate")
-            }
-        }
-
+        val styleDescription = buildStylePrompt(voiceProfile, persona, companionLevel)
         val promptContent = content {
             text(
                 text = text,
@@ -216,6 +243,134 @@ class VoiceSpeaker(
             ?.filterIsInstance<InlineDataPart>()
             ?.firstOrNull()
         return part?.inlineData
+    }
+
+    private suspend fun synthesizeSpeechViaRest(
+        apiKey: String,
+        text: String,
+        voiceProfile: VoiceProfile,
+        persona: AssistantPersona,
+        companionLevel: CompanionLevel
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val cleanKey = apiKey.trim()
+        val stylePrefix = buildStylePrompt(voiceProfile, persona, companionLevel)
+        val payload = JSONObject()
+            .put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put(
+                        "parts",
+                        JSONArray().put(JSONObject().put("text", "Speak naturally in $stylePrefix tone: $text"))
+                    )
+                )
+            )
+            .put(
+                "generationConfig",
+                JSONObject()
+                    .put("responseModalities", JSONArray().put("AUDIO"))
+                    .put(
+                        "speechConfig",
+                        JSONObject().put(
+                            "voiceConfig",
+                            JSONObject().put(
+                                "prebuiltVoiceConfig",
+                                JSONObject().put("voiceName", voiceProfile.geminiVoiceName)
+                            )
+                        )
+                    )
+            )
+            .toString()
+
+        val first = callRestTts(cleanKey, REST_TTS_PRIMARY_MODEL, payload)
+        if (first != null) return@withContext first
+        callRestTts(cleanKey, REST_TTS_FALLBACK_MODEL, payload)
+    }
+
+    private fun callRestTts(apiKey: String, model: String, payload: String): ByteArray? {
+        return try {
+            val req = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$apiKey")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    Log.w(TTS_TAG, "REST TTS $model failed with HTTP ${resp.code}")
+                    return null
+                }
+                val raw = resp.body?.string().orEmpty()
+                val json = JSONObject(raw)
+                val parts = json.optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?: return null
+                for (i in 0 until parts.length()) {
+                    val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
+                    val b64 = inline.optString("data")
+                    if (b64.isBlank()) continue
+                    val mime = inline.optString("mimeType", "audio/L16;codec=pcm;rate=24000")
+                    val bytes = Base64.decode(b64, Base64.DEFAULT)
+                    return wrapPcmAsWavIfNeeded(bytes, mime)
+                }
+                null
+            }
+        } catch (e: Exception) {
+            Log.w(TTS_TAG, "REST TTS error on $model", e)
+            null
+        }
+    }
+
+    private fun wrapPcmAsWavIfNeeded(raw: ByteArray, mimeType: String): ByteArray {
+        if (raw.size >= 4 && raw[0] == 'R'.code.toByte() && raw[1] == 'I'.code.toByte() &&
+            raw[2] == 'F'.code.toByte() && raw[3] == 'F'.code.toByte()
+        ) {
+            return raw
+        }
+        val sampleRate = Regex("rate=(\\d+)").find(mimeType)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
+        val channels = 1
+        val bitsPerSample = 16
+        val byteRate = sampleRate * channels * bitsPerSample / 8
+        val blockAlign = channels * bitsPerSample / 8
+        val dataSize = raw.size
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + dataSize)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1.toShort())
+            putShort(channels.toShort())
+            putInt(sampleRate)
+            putInt(byteRate)
+            putShort(blockAlign.toShort())
+            putShort(bitsPerSample.toShort())
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(dataSize)
+        }.array()
+        return ByteArrayOutputStream(44 + dataSize).apply {
+            write(header)
+            write(raw)
+        }.toByteArray()
+    }
+
+    private fun buildStylePrompt(
+        voiceProfile: VoiceProfile,
+        persona: AssistantPersona,
+        companionLevel: CompanionLevel
+    ): String = buildString {
+        append(voiceProfile.styleLabel)
+        append(", ")
+        append(
+            when (persona) {
+                AssistantPersona.MAYA -> "warm and expressive"
+                AssistantPersona.FRIDAY -> "clear and focused"
+                AssistantPersona.VENOM -> "bold and confident"
+                AssistantPersona.JARVIS -> "calm and articulate"
+            }
+        )
+        if (companionLevel != CompanionLevel.FRIENDLY) {
+            append(", affectionate")
+        }
     }
 
     private suspend fun playWavBytes(
@@ -261,64 +416,6 @@ class VoiceSpeaker(
         }
     }
 
-    private fun speakWithAndroidTts(
-        text: String,
-        voiceProfile: VoiceProfile,
-        language: AppLanguage,
-        onError: (String) -> Unit,
-        onFinished: () -> Unit
-    ) {
-        _isSpeaking.value = true
-        val locale = Locale.forLanguageTag(language.localeTag)
-        val utteranceId = UUID.randomUUID().toString()
-
-        fun dispatchSpeak(engine: TextToSpeech) {
-            engine.language = locale
-            engine.setPitch(voiceProfile.pitch)
-            engine.setSpeechRate(voiceProfile.speechRate)
-            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {
-                    _isSpeaking.value = true
-                }
-                override fun onDone(id: String?) {
-                    _isSpeaking.value = false
-                    onFinished()
-                }
-                @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) {
-                    _isSpeaking.value = false
-                    onFinished()
-                }
-            })
-            val params = Bundle().apply {
-                putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
-            }
-            val res = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
-            if (res == TextToSpeech.ERROR) {
-                _isSpeaking.value = false
-                onError("Device TTS failed.")
-                onFinished()
-            }
-        }
-
-        val existing = localTts
-        if (existing != null && localTtsReady) {
-            dispatchSpeak(existing)
-            return
-        }
-
-        localTts = TextToSpeech(appContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                localTtsReady = true
-                localTts?.let { dispatchSpeak(it) }
-            } else {
-                _isSpeaking.value = false
-                onError("Text-to-Speech unavailable on device.")
-                onFinished()
-            }
-        }
-    }
-
     fun stop() {
         currentJob?.cancel()
         currentJob = null
@@ -331,20 +428,10 @@ class VoiceSpeaker(
         } catch (_: Exception) {
         }
         mediaPlayer = null
-        try {
-            localTts?.stop()
-        } catch (_: Exception) {
-        }
         _isSpeaking.value = false
     }
 
     fun shutdown() {
         stop()
-        try {
-            localTts?.shutdown()
-        } catch (_: Exception) {
-        }
-        localTts = null
-        localTtsReady = false
     }
 }

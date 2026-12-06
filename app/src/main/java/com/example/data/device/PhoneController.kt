@@ -1,18 +1,27 @@
 package com.example.data.device
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import com.example.model.MusicAppChoice
+import com.example.service.MayaAccessibilityService
+import com.example.service.MayaNotificationListenerService
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class DeviceActionResult(
     val success: Boolean,
@@ -68,36 +77,98 @@ class PhoneController(context: Context) {
         }
     }
 
-    fun makePhoneCall(phoneNumber: String): DeviceActionResult {
-        val clean = phoneNumber.trim()
-        if (clean.isBlank()) return DeviceActionResult(false, "Phone number khaali hai.")
+    fun resolveContactNumber(nameOrNumber: String): Pair<String, String?> {
+        val raw = nameOrNumber.trim()
+        val hasDigits = raw.any { it.isDigit() } && raw.count { it.isDigit() } >= 4
+        if (hasDigits) return raw to null
+
+        val hasContactsPerm = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.READ_CONTACTS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasContactsPerm || raw.isBlank()) return raw to null
+
+        return runCatching {
+            val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+            val projection = arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            )
+            val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+            val selectionArgs = arrayOf("%$raw%")
+            appContext.contentResolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val foundName = cursor.getString(0)
+                    val foundNum = cursor.getString(1)?.replace(Regex("[\\s-]+"), "").orEmpty()
+                    if (foundNum.isNotBlank()) return@runCatching foundNum to foundName
+                }
+            }
+            raw to null
+        }.getOrDefault(raw to null)
+    }
+
+    fun makePhoneCall(target: String): DeviceActionResult {
+        val (resolvedNumber, contactName) = resolveContactNumber(target)
+        if (resolvedNumber.isBlank() || resolvedNumber.none { it.isDigit() }) {
+            return DeviceActionResult(false, "Contact ya phone number nahi mila: $target")
+        }
         val hasCallPerm = ContextCompat.checkSelfPermission(
             appContext,
             Manifest.permission.CALL_PHONE
         ) == PackageManager.PERMISSION_GRANTED
         return try {
             val action = if (hasCallPerm) Intent.ACTION_CALL else Intent.ACTION_DIAL
-            val intent = Intent(action, Uri.parse("tel:${Uri.encode(clean)}")).apply {
+            val intent = Intent(action, Uri.parse("tel:${Uri.encode(resolvedNumber)}")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(intent)
+            val who = contactName?.let { "$it ($resolvedNumber)" } ?: resolvedNumber
             DeviceActionResult(
                 true,
-                if (hasCallPerm) "Direct call laga rahi hoon: $clean" else "Dialer khol diya: $clean"
+                if (hasCallPerm) "Call laga rahi hoon: $who" else "Dialer khol diya: $who"
             )
         } catch (e: Exception) {
             DeviceActionResult(false, e.localizedMessage ?: "Call nahi lag paayi.")
         }
     }
 
-    fun sendSms(phoneNumber: String, message: String): DeviceActionResult {
+    fun sendSms(target: String, message: String): DeviceActionResult {
+        val (resolvedNumber, contactName) = resolveContactNumber(target)
+        val cleanMsg = message.trim()
+        if (resolvedNumber.isBlank() || resolvedNumber.none { it.isDigit() }) {
+            return DeviceActionResult(false, "SMS bhejne ke liye valid number ya contact nahi mila: $target")
+        }
+        val who = contactName?.let { "$it ($resolvedNumber)" } ?: resolvedNumber
+        val hasSmsPerm = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.SEND_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (hasSmsPerm && cleanMsg.isNotBlank()) {
+            val sent = runCatching {
+                @Suppress("DEPRECATION")
+                val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    appContext.getSystemService(SmsManager::class.java)
+                } else {
+                    SmsManager.getDefault()
+                }
+                val parts = smsManager.divideMessage(cleanMsg)
+                if (parts.size > 1) {
+                    smsManager.sendMultipartTextMessage(resolvedNumber, null, parts, null, null)
+                } else {
+                    smsManager.sendTextMessage(resolvedNumber, null, cleanMsg, null, null)
+                }
+            }.isSuccess
+            if (sent) {
+                return DeviceActionResult(true, "$who ko SMS bhej diya.")
+            }
+        }
         return try {
-            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(phoneNumber.trim())}")).apply {
-                putExtra("sms_body", message)
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(resolvedNumber)}")).apply {
+                putExtra("sms_body", cleanMsg)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(intent)
-            DeviceActionResult(true, "Messages app me SMS ready kar diya.")
+            DeviceActionResult(true, "Messages app me $who ke liye SMS ready kar diya.")
         } catch (e: Exception) {
             DeviceActionResult(false, e.localizedMessage ?: "SMS app nahi khul paaya.")
         }
@@ -221,6 +292,81 @@ class PhoneController(context: Context) {
             val fallback = Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             runCatching { appContext.startActivity(fallback) }
             DeviceActionResult(true, "Device Settings khol diya.")
+        }
+    }
+
+    fun readRecentNotifications(filterApp: String = ""): DeviceActionResult {
+        if (!MayaNotificationListenerService.isEnabled(appContext)) {
+            return DeviceActionResult(false, "Notification access abhi on nahi hai. Settings -> Permissions me 'Notification access' on karein.")
+        }
+        val items = MayaNotificationListenerService.getRecent(filterApp, limit = 6)
+        if (items.isEmpty()) {
+            return DeviceActionResult(true, "Abhi koi naya notification nahi mila.")
+        }
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val summary = items.joinToString("; ") { item ->
+            val time = fmt.format(Date(item.timestampMs))
+            "${item.appLabel} ($time) - ${item.title}: ${item.text.take(80)}"
+        }
+        return DeviceActionResult(true, summary)
+    }
+
+    fun readActiveScreen(): DeviceActionResult {
+        val service = MayaAccessibilityService.getInstance()
+            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+        val text = service.readVisibleText()
+        return if (text.isBlank()) {
+            DeviceActionResult(false, "Current screen par koi readable text nahi mila.")
+        } else {
+            DeviceActionResult(true, text)
+        }
+    }
+
+    fun tapOnScreen(label: String): DeviceActionResult {
+        val service = MayaAccessibilityService.getInstance()
+            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+        val ok = service.tapByText(label)
+        return if (ok) {
+            DeviceActionResult(true, "\"$label\" par tap kar diya.")
+        } else {
+            DeviceActionResult(false, "Screen par \"$label\" button nahi mila.")
+        }
+    }
+
+    fun performSystemNavigation(action: String): DeviceActionResult {
+        val service = MayaAccessibilityService.getInstance()
+            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+        val clean = action.trim().lowercase()
+        val ok = when {
+            "scroll down" in clean || "scroll forward" in clean -> service.scrollScreen(forward = true)
+            "scroll up" in clean || "scroll back" in clean -> service.scrollScreen(forward = false)
+            else -> service.performGlobalNavigation(clean)
+        }
+        return if (ok) {
+            DeviceActionResult(true, "System action \"$action\" execute ho gaya.")
+        } else {
+            DeviceActionResult(false, "System action \"$action\" nahi ho paaya.")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun getCurrentLocationSummary(): DeviceActionResult {
+        val hasFine = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val hasCoarse = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) {
+            return DeviceActionResult(false, "Location permission allow nahi hai.")
+        }
+        return runCatching {
+            val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+            val loc = providers.firstNotNullOfOrNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+            if (loc != null) {
+                DeviceActionResult(true, "Coordinates: %.4f, %.4f".format(loc.latitude, loc.longitude))
+            } else {
+                DeviceActionResult(false, "Location fix abhi available nahi hai.")
+            }
+        }.getOrElse {
+            DeviceActionResult(false, it.localizedMessage ?: "Location read nahi ho paayi.")
         }
     }
 }

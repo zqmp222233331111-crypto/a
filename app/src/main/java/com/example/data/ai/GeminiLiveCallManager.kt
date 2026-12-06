@@ -14,6 +14,7 @@ import com.example.model.SubAgentRole
 import com.example.model.UserGender
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
+import com.example.service.MayaLiveCallService
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.FunctionCallPart
@@ -61,8 +62,9 @@ data class LiveCallUiState(
     val status: LiveCallStatus = LiveCallStatus.IDLE,
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = true,
+    val isModelSpeaking: Boolean = false,
     val elapsedSeconds: Int = 0,
-    val statusLabel: String = "Call shuru karne ke liye tap karo",
+    val statusLabel: String = "Orb pe tap karke direct live call shuru karo",
     val lastDeviceAction: String? = null,
     val errorMessage: String? = null
 )
@@ -71,7 +73,6 @@ data class LiveCallUiState(
 class GeminiLiveCallManager(
     context: Context,
     private val phoneController: PhoneController,
-    private val voiceSpeaker: VoiceSpeaker,
     private val useFirebaseAiLogic: Boolean = true
 ) {
     private val appContext = context.applicationContext
@@ -88,18 +89,47 @@ class GeminiLiveCallManager(
     private val _uiState = MutableStateFlow(LiveCallUiState())
     val uiState: StateFlow<LiveCallUiState> = _uiState.asStateFlow()
 
-    private val restLiveLoop = RestLiveCallLoop(
-        appContext = appContext,
-        phoneController = phoneController,
-        voiceSpeaker = voiceSpeaker,
+    private val liveWsClient = GeminiLiveWebSocketClient(
         callScope = callScope,
+        onConnected = {
+            MayaLiveCallService.start(appContext, savedSettings.assistantName)
+            _uiState.value = _uiState.value.copy(
+                status = LiveCallStatus.ACTIVE,
+                statusLabel = "Sun rahi hoon...",
+                errorMessage = null
+            )
+            startTimer()
+        },
         onStateUpdate = { next ->
+            if (next.status == LiveCallStatus.ERROR || next.status == LiveCallStatus.IDLE) {
+                MayaLiveCallService.stop(appContext)
+            }
             _uiState.value = next.copy(
                 elapsedSeconds = _uiState.value.elapsedSeconds,
                 isSpeakerOn = _uiState.value.isSpeakerOn
             )
         },
-        onStartTimer = { startTimer() }
+        onModelSpeakingChanged = { speaking ->
+            val current = _uiState.value
+            if (current.status == LiveCallStatus.ACTIVE) {
+                _uiState.value = current.copy(
+                    isModelSpeaking = speaking,
+                    statusLabel = when {
+                        speaking -> "Bol rahi hai..."
+                        current.isMuted -> "Mic muted"
+                        else -> "Sun rahi hoon..."
+                    }
+                )
+            }
+        },
+        onToolExecute = { name, args ->
+            executeToolByName(
+                name = name,
+                getStr = { key -> args.optString(key, "") },
+                getInt = { key, def -> if (args.has(key)) args.optInt(key, def) else def },
+                getBool = { key, def -> if (args.has(key)) args.optBoolean(key, def) else def }
+            )
+        }
     )
 
     @SuppressLint("MissingPermission")
@@ -132,10 +162,8 @@ class GeminiLiveCallManager(
 
         if (!useFirebaseAiLogic) {
             configureAudioForCall(speakerOn = true)
-            restLiveLoop.start(
+            liveWsClient.start(
                 settings = settings,
-                memories = memories,
-                rules = rules,
                 systemInstruction = buildLiveSystemInstruction(settings, memories, rules)
             )
             return
@@ -160,10 +188,11 @@ class GeminiLiveCallManager(
                 val session = liveModel.connect()
                 activeSession = session
                 session.startAudioConversation(::handleToolCall)
+                MayaLiveCallService.start(appContext, settings.assistantName)
 
                 _uiState.value = _uiState.value.copy(
                     status = LiveCallStatus.ACTIVE,
-                    statusLabel = "${settings.assistantName} live call par hai — lagatar bolo!",
+                    statusLabel = "Sun rahi hoon...",
                     errorMessage = null
                 )
                 startTimer()
@@ -185,7 +214,7 @@ class GeminiLiveCallManager(
     fun toggleMute() {
         if (!useFirebaseAiLogic) {
             val nextMuted = !_uiState.value.isMuted
-            restLiveLoop.setMuted(nextMuted)
+            liveWsClient.setMuted(nextMuted)
             return
         }
         val session = activeSession ?: return
@@ -196,13 +225,13 @@ class GeminiLiveCallManager(
                     session.stopAudioConversation()
                     _uiState.value = _uiState.value.copy(
                         isMuted = true,
-                        statusLabel = "Mic muted — unmute karke phir bolo"
+                        statusLabel = "Mic muted"
                     )
                 } else {
                     session.startAudioConversation(::handleToolCall)
                     _uiState.value = _uiState.value.copy(
                         isMuted = false,
-                        statusLabel = "${savedSettings.assistantName} sun rahi hai — lagatar bolo!"
+                        statusLabel = "Sun rahi hoon..."
                     )
                 }
             } catch (e: Exception) {
@@ -235,7 +264,8 @@ class GeminiLiveCallManager(
     }
 
     private suspend fun cleanupSessionResources() {
-        restLiveLoop.stop()
+        MayaLiveCallService.stop(appContext)
+        liveWsClient.stop()
         val session = activeSession
         activeSession = null
         if (session != null) {
@@ -273,107 +303,138 @@ class GeminiLiveCallManager(
 
     private fun handleToolCall(functionCall: FunctionCallPart): FunctionResponsePart {
         val args = functionCall.args
-        var actionSummary: String? = null
+        val jsonOut = executeToolByName(
+            name = functionCall.name,
+            getStr = { key -> args[key]?.jsonPrimitive?.content.orEmpty() },
+            getInt = { key, def -> args[key]?.jsonPrimitive?.intOrNull ?: def },
+            getBool = { key, def -> args[key]?.jsonPrimitive?.booleanOrNull ?: def }
+        )
+        val resultJson = JsonObject(
+            mapOf(
+                "success" to JsonPrimitive(jsonOut.optBoolean("success", false)),
+                "message" to JsonPrimitive(jsonOut.optString("message", ""))
+            )
+        )
+        return FunctionResponsePart(functionCall.name, resultJson)
+    }
 
-        val resultJson: JsonObject = when (functionCall.name) {
+    private fun executeToolByName(
+        name: String,
+        getStr: (String) -> String,
+        getInt: (String, Int) -> Int,
+        getBool: (String, Boolean) -> Boolean
+    ): org.json.JSONObject {
+        var actionSummary: String? = null
+        val (ok, msg) = when (name) {
             "toggle_flashlight" -> {
-                val turnOn = args["turnOn"]?.jsonPrimitive?.booleanOrNull ?: true
-                val res = phoneController.toggleFlashlight(turnOn)
+                val res = phoneController.toggleFlashlight(getBool("turnOn", true))
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
             }
             "set_alarm" -> {
-                val hour = args["hour"]?.jsonPrimitive?.intOrNull ?: 7
-                val minute = args["minute"]?.jsonPrimitive?.intOrNull ?: 0
-                val label = args["label"]?.jsonPrimitive?.content ?: "Maya Alarm"
-                val res = phoneController.setAlarm(hour, minute, label)
+                val res = phoneController.setAlarm(
+                    getInt("hour", 7),
+                    getInt("minute", 0),
+                    getStr("label").ifBlank { "Maya Alarm" }
+                )
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
             }
             "set_timer" -> {
-                val seconds = args["seconds"]?.jsonPrimitive?.intOrNull ?: 60
-                val label = args["label"]?.jsonPrimitive?.content ?: "Maya Timer"
-                val res = phoneController.setTimer(seconds, label)
+                val res = phoneController.setTimer(
+                    getInt("seconds", 60),
+                    getStr("label").ifBlank { "Maya Timer" }
+                )
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
             }
             "make_phone_call" -> {
-                val phone = args["phoneNumber"]?.jsonPrimitive?.content.orEmpty()
-                val res = phoneController.makePhoneCall(phone)
+                val res = phoneController.makePhoneCall(getStr("phoneNumber"))
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
             }
             "send_sms" -> {
-                val phone = args["phoneNumber"]?.jsonPrimitive?.content.orEmpty()
-                val msg = args["message"]?.jsonPrimitive?.content.orEmpty()
-                val res = phoneController.sendSms(phone, msg)
+                val res = phoneController.sendSms(getStr("phoneNumber"), getStr("message"))
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
             }
             "draft_email" -> {
-                val to = args["toEmail"]?.jsonPrimitive?.content.orEmpty()
-                val subject = args["subject"]?.jsonPrimitive?.content.orEmpty()
-                val body = args["body"]?.jsonPrimitive?.content.orEmpty()
-                val res = phoneController.draftEmail(to, subject, body)
+                val res = phoneController.draftEmail(getStr("toEmail"), getStr("subject"), getStr("body"))
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
             }
             "play_music" -> {
-                val query = args["query"]?.jsonPrimitive?.content ?: savedSettings.favoriteSong
-                val res = phoneController.playMusic(query, savedSettings.musicApp)
+                val q = getStr("query").ifBlank { savedSettings.favoriteSong }
+                val res = phoneController.playMusic(q, savedSettings.musicApp)
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
             }
             "open_app" -> {
-                val target = args["target"]?.jsonPrimitive?.content.orEmpty()
-                val res = phoneController.openAppOrTarget(target)
+                val res = phoneController.openAppOrTarget(getStr("target"))
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
             }
             "open_device_settings" -> {
-                val panel = args["panel"]?.jsonPrimitive?.content ?: "settings"
-                val res = phoneController.openSystemPanel(panel)
+                val res = phoneController.openSystemPanel(getStr("panel").ifBlank { "settings" })
                 actionSummary = res.message
-                jsonResult(res.success, res.message)
+                res.success to res.message
+            }
+            "read_notifications" -> {
+                val res = phoneController.readRecentNotifications(getStr("filterApp"))
+                actionSummary = if (res.success) "Notifications padhe" else res.message
+                res.success to res.message
+            }
+            "read_screen" -> {
+                val res = phoneController.readActiveScreen()
+                actionSummary = if (res.success) "Screen read kiya" else res.message
+                res.success to res.message
+            }
+            "tap_screen" -> {
+                val res = phoneController.tapOnScreen(getStr("label"))
+                actionSummary = res.message
+                res.success to res.message
+            }
+            "system_navigation" -> {
+                val res = phoneController.performSystemNavigation(getStr("action"))
+                actionSummary = res.message
+                res.success to res.message
+            }
+            "get_location" -> {
+                val res = phoneController.getCurrentLocationSummary()
+                actionSummary = res.message
+                res.success to res.message
             }
             "save_memory" -> {
-                val fact = args["fact"]?.jsonPrimitive?.content.orEmpty().trim()
+                val fact = getStr("fact").trim()
                 if (fact.isNotBlank()) {
                     onMemorySavedCallback?.invoke(fact)
                     actionSummary = "Yaad me save kiya: ${fact.take(60)}"
-                    jsonResult(true, "Saved memory to cloud: $fact")
+                    true to "Saved memory: $fact"
                 } else {
-                    jsonResult(false, "Memory text was blank.")
+                    false to "Memory text was blank."
                 }
             }
             "add_journal_note" -> {
-                val title = args["title"]?.jsonPrimitive?.content ?: "Voice Note"
-                val content = args["content"]?.jsonPrimitive?.content.orEmpty()
+                val title = getStr("title").ifBlank { "Voice Note" }
+                val content = getStr("content")
                 if (content.isNotBlank()) {
                     onJournalSavedCallback?.invoke(title, content)
                     actionSummary = "Journal save kiya: $title"
-                    jsonResult(true, "Saved journal entry: $title")
+                    true to "Saved journal entry: $title"
                 } else {
-                    jsonResult(false, "Journal content was blank.")
+                    false to "Journal content was blank."
                 }
             }
-            else -> {
-                jsonResult(false, "Unknown tool: ${functionCall.name}")
-            }
+            else -> false to "Unknown tool: $name"
         }
 
         if (!actionSummary.isNullOrBlank()) {
             _uiState.value = _uiState.value.copy(lastDeviceAction = actionSummary)
         }
-        return FunctionResponsePart(functionCall.name, resultJson)
+        return org.json.JSONObject()
+            .put("success", ok)
+            .put("message", msg)
     }
-
-    private fun jsonResult(success: Boolean, message: String): JsonObject = JsonObject(
-        mapOf(
-            "success" to JsonPrimitive(success),
-            "message" to JsonPrimitive(message)
-        )
-    )
 
     private fun buildDeviceToolSet(): Tool {
         val declarations = listOf(
@@ -447,6 +508,37 @@ class GeminiLiveCallManager(
                 )
             ),
             FunctionDeclaration(
+                name = "read_notifications",
+                description = "Read recent incoming WhatsApp messages, missed calls, and notifications.",
+                parameters = mapOf(
+                    "filterApp" to Schema.string("Optional app name like WhatsApp or empty for all")
+                )
+            ),
+            FunctionDeclaration(
+                name = "read_screen",
+                description = "Read visible text currently on the user's screen using Accessibility service.",
+                parameters = emptyMap()
+            ),
+            FunctionDeclaration(
+                name = "tap_screen",
+                description = "Tap a visible button or text label on screen using Accessibility service.",
+                parameters = mapOf(
+                    "label" to Schema.string("Exact visible text of the control to tap")
+                )
+            ),
+            FunctionDeclaration(
+                name = "system_navigation",
+                description = "Perform phone navigation: home, back, recents, notifications, scroll down, scroll up, lock, or screenshot.",
+                parameters = mapOf(
+                    "action" to Schema.string("Action name such as home, back, recents, notifications, scroll down, scroll up, lock, screenshot")
+                )
+            ),
+            FunctionDeclaration(
+                name = "get_location",
+                description = "Get user's approximate device location coordinates when permitted.",
+                parameters = emptyMap()
+            ),
+            FunctionDeclaration(
                 name = "save_memory",
                 description = "Save a personal fact or preference the user wants remembered in Yaadein.",
                 parameters = mapOf(
@@ -512,7 +604,7 @@ class GeminiLiveCallManager(
             appendLine(genderHint)
             appendLine("Active Sub-Agent (${subAgent.title}): ${subAgent.specializationPrompt}")
             appendLine("Live Call Style: Keep spoken replies natural, concise (1-3 sentences unless asked for detail), warm, and interruptible.")
-            appendLine("You have device-control tools! Whenever the user asks to toggle flashlight, set alarm/timer, call someone, send SMS, draft email, play music, open an app, open Wi-Fi/Bluetooth/Volume settings, or save a memory/journal note, invoke the matching tool immediately and confirm verbally.")
+            appendLine("You have full device-control tools! Whenever the user asks to toggle flashlight, set alarm/timer, call a contact name or number, send SMS, draft email, play music, open an app, open Wi-Fi/Bluetooth/Volume settings, read WhatsApp/phone notifications, read/tap/scroll screen elements, go Home/Back/Recents, check location, or save a memory/journal note, invoke the matching tool immediately and confirm verbally.")
             if (memSummary.isNotBlank()) appendLine("Memories: $memSummary")
             if (ruleSummary.isNotBlank()) appendLine("User Rules: $ruleSummary")
         }

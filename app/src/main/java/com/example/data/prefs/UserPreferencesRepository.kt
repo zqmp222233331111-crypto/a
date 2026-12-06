@@ -44,6 +44,7 @@ class UserPreferencesRepository(private val context: Context) {
         val WEATHER_CITY = stringPreferencesKey("weather_city")
         val DARK_THEME_MODE = stringPreferencesKey("dark_theme_mode")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val SETUP_COMPLETED = booleanPreferencesKey("setup_completed")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -73,7 +74,8 @@ class UserPreferencesRepository(private val context: Context) {
             activeSubAgentId = prefs[Keys.ACTIVE_SUB_AGENT_ID] ?: SubAgentRole.GENERAL.id,
             weatherCity = prefs[Keys.WEATHER_CITY]?.ifBlank { "Dhaka" } ?: "Dhaka",
             darkThemeOverride = darkOverride,
-            geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: ""
+            geminiApiKey = prefs[Keys.GEMINI_API_KEY] ?: "",
+            setupCompleted = prefs[Keys.SETUP_COMPLETED] ?: false
         )
     }
 
@@ -163,6 +165,18 @@ class UserPreferencesRepository(private val context: Context) {
                 false -> "light"
                 null -> "system"
             }
+        }
+    }
+
+    suspend fun setGeminiApiKey(apiKey: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.GEMINI_API_KEY] = apiKey.trim()
+        }
+    }
+
+    suspend fun setSetupCompleted(completed: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SETUP_COMPLETED] = completed
         }
     }
 }

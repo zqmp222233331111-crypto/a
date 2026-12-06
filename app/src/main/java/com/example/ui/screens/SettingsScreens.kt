@@ -193,6 +193,13 @@ fun SettingsHubScreen(
                 group = "Agent Tools & Controls"
             ),
             SettingsSectionEntry(
+                id = "permissions",
+                title = "Permissions & Background",
+                subtitle = "Mic, Camera, Calls, Contacts, Battery, Notification & Accessibility",
+                icon = Icons.Default.Shield,
+                group = "System & Privacy"
+            ),
+            SettingsSectionEntry(
                 id = "privacy",
                 title = "App Lock, Fingerprint & Backup",
                 subtitle = "PIN: ${if (settings.appLockEnabled) "On" else "Off"} • Fingerprint: ${if (settings.biometricLockEnabled) "On" else "Off"}",

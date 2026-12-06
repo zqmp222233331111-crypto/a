@@ -28,6 +28,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
@@ -36,6 +38,8 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -66,6 +70,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.ai.LiveCallStatus
+import com.example.data.ai.LiveCallUiState
 import com.example.data.remote.JournalDoc
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
@@ -83,9 +89,11 @@ fun HomeScreen(
     settings: UserSettings,
     weather: WeatherSummary,
     latestJournal: JournalDoc?,
-    isListening: Boolean,
+    liveCallState: LiveCallUiState,
     isSpeaking: Boolean,
     onOrbClick: () -> Unit,
+    onToggleMute: () -> Unit,
+    onToggleSpeaker: () -> Unit,
     onOpenJournal: () -> Unit,
     onOpenMoodLogger: () -> Unit,
     onStartStudyChat: () -> Unit,
@@ -233,24 +241,136 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
+            val liveActive = liveCallState.status == LiveCallStatus.ACTIVE
+            val liveConnecting = liveCallState.status == LiveCallStatus.CONNECTING
+
+            // Live status line on Home (like "Bol rahi hai..." in screenshot)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                val liveHeadline = when {
+                    liveConnecting -> "Connecting..."
+                    liveActive -> {
+                        val mins = liveCallState.elapsedSeconds / 60
+                        val secs = liveCallState.elapsedSeconds % 60
+                        "${liveCallState.statusLabel} • %02d:%02d".format(mins, secs)
+                    }
+                    liveCallState.status == LiveCallStatus.ERROR -> liveCallState.errorMessage ?: liveCallState.statusLabel
+                    isSpeaking -> "${settings.assistantName} bol rahi hai..."
+                    else -> "Orb pe tap karke direct live call shuru karo"
+                }
+                Text(
+                    text = liveHeadline,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = when {
+                        liveCallState.status == LiveCallStatus.ERROR -> MaterialTheme.colorScheme.error
+                        liveActive || liveConnecting -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+
             // Central Neural Constellation Orb
             NeuralConstellationOrb(
                 persona = settings.persona,
-                isListening = isListening,
-                isSpeaking = isSpeaking,
+                isListening = liveActive && !liveCallState.isMuted,
+                isSpeaking = liveActive && liveCallState.isModelSpeaking || liveConnecting || isSpeaking,
                 batterySaver = settings.batterySaverEnabled,
                 onClick = onOrbClick
             )
 
-            Text(
-                text = when {
-                    isListening -> "Sun rahi hoon..."
-                    isSpeaking -> "${settings.assistantName} bol rahi hai..."
-                    else -> "Orb pe tap karke ${settings.assistantName} se baat karo"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (liveActive || liveConnecting) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = mayaColors.cardSurface,
+                        border = BorderStroke(1.dp, mayaColors.cardBorder),
+                        onClick = onToggleMute,
+                        modifier = Modifier.testTag("home_live_mute_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (liveCallState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                contentDescription = "Toggle microphone mute",
+                                tint = if (liveCallState.isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (liveCallState.isMuted) "Unmute" else "Mute",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = mayaColors.cardSurface,
+                        border = BorderStroke(1.dp, mayaColors.cardBorder),
+                        onClick = onToggleSpeaker,
+                        modifier = Modifier.testTag("home_live_speaker_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (liveCallState.isSpeakerOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = "Toggle speaker",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (liveCallState.isSpeakerOn) "Speaker" else "Ear",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+                if (!liveCallState.lastDeviceAction.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bolt,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = liveCallState.lastDeviceAction,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "Free mode • Direct Live Voice Ready",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
 

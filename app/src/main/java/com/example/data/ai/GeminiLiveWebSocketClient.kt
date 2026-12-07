@@ -10,8 +10,10 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.util.Base64
 import android.util.Log
+import com.example.model.AppLanguage
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
+import com.example.ui.i18n.mayaStringsFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,11 +80,12 @@ class GeminiLiveWebSocketClient(
         val key = settings.geminiApiKey.trim()
         if (key.isBlank()) {
             active.set(false)
+            val strings = mayaStringsFor(settings.language)
             onStateUpdate(
                 LiveCallUiState(
                     status = LiveCallStatus.ERROR,
-                    statusLabel = "Gemini API Key missing",
-                    errorMessage = "Please add your Gemini API Key in Settings -> Personal."
+                    statusLabel = strings.setupInvalidKeyError,
+                    errorMessage = strings.setupRequiredKeyMsg
                 )
             )
             return
@@ -93,14 +96,15 @@ class GeminiLiveWebSocketClient(
     fun setMuted(isMuted: Boolean) {
         muted.set(isMuted)
         if (active.get()) {
+            val strings = mayaStringsFor(currentSettings.language)
             onStateUpdate(
                 LiveCallUiState(
                     status = LiveCallStatus.ACTIVE,
                     isMuted = isMuted,
                     statusLabel = if (isMuted) {
-                        "Mic muted — unmute karke phir bolo"
+                        strings.liveMicMutedStatus
                     } else {
-                        "${currentSettings.assistantName} live call par hai — lagatar bolo!"
+                        strings.liveListeningStatus
                     }
                 )
             )
@@ -190,11 +194,16 @@ class GeminiLiveWebSocketClient(
                 if (active.get()) {
                     stop()
                     val isErrorClose = !setupDone.get() || (code != 1000 && code != 1001) || reason.isNotBlank()
+                    val closedLabel = when (currentSettings.language) {
+                        AppLanguage.BANGLA -> if (isErrorClose) "লাইভ কল বিচ্ছিন্ন হয়েছে" else "কল শেষ হয়েছে"
+                        AppLanguage.HINDI -> if (isErrorClose) "लाइव कॉल डिस्कनेक्ट हो गई" else "कॉल समाप्त हुई"
+                        AppLanguage.ENGLISH -> if (isErrorClose) "Live call disconnected" else "Call ended"
+                    }
                     onStateUpdate(
                         LiveCallUiState(
                             status = if (isErrorClose) LiveCallStatus.ERROR else LiveCallStatus.IDLE,
-                            statusLabel = if (isErrorClose) "Live call disconnect ho gaya" else "Call samapt hua",
-                            errorMessage = if (isErrorClose) reason.ifBlank { "Live session closed ($code)" } else null
+                            statusLabel = closedLabel,
+                            errorMessage = if (isErrorClose) reason.ifBlank { closedLabel } else null
                         )
                     )
                 }
@@ -209,11 +218,16 @@ class GeminiLiveWebSocketClient(
                 }
                 if (active.get()) {
                     stop()
+                    val failLabel = when (currentSettings.language) {
+                        AppLanguage.BANGLA -> "লাইভ কল সংযোগ করা যায়নি"
+                        AppLanguage.HINDI -> "लाइव कॉल कनेक्ट नहीं हो सकी"
+                        AppLanguage.ENGLISH -> "Could not connect live call"
+                    }
                     onStateUpdate(
                         LiveCallUiState(
                             status = LiveCallStatus.ERROR,
-                            statusLabel = "Live call connect nahi ho paaya",
-                            errorMessage = t.localizedMessage ?: "Live WebSocket error"
+                            statusLabel = failLabel,
+                            errorMessage = t.localizedMessage ?: failLabel
                         )
                     )
                 }
@@ -227,12 +241,17 @@ class GeminiLiveWebSocketClient(
             val json = JSONObject(raw)
             val errObj = json.optJSONObject("error")
             if (errObj != null) {
-                val msg = errObj.optString("message").ifBlank { "Gemini Live server error" }
+                val errLabel = when (currentSettings.language) {
+                    AppLanguage.BANGLA -> "লাইভ কল ত্রুটি"
+                    AppLanguage.HINDI -> "लाइव कॉल त्रुटि"
+                    AppLanguage.ENGLISH -> "Live call error"
+                }
+                val msg = errObj.optString("message").ifBlank { errLabel }
                 stop()
                 onStateUpdate(
                     LiveCallUiState(
                         status = LiveCallStatus.ERROR,
-                        statusLabel = "Live call error",
+                        statusLabel = errLabel,
                         errorMessage = msg
                     )
                 )
@@ -313,6 +332,14 @@ class GeminiLiveWebSocketClient(
     }
 
     private fun sendInitialGreetingTrigger(ws: WebSocket) {
+        val greetingPrompt = when (currentSettings.language) {
+            AppLanguage.BANGLA ->
+                "লাইভ কল যুক্ত হয়েছে! এখনই ${currentSettings.userName}-কে শুধুমাত্র স্বাভাবিক, খাঁটি বাংলায় ১টি সংক্ষিপ্ত ও উষ্ণ বাক্যে শুভেচ্ছা জানাও। কোনো ইংরেজি বা হিন্দি মেশাবে না।"
+            AppLanguage.HINDI ->
+                "लाइव कॉल जुड़ गई है! अभी ${currentSettings.userName} को केवल स्वाभाविक, शुद्ध हिन्दी में १ छोटे और आत्मीय वाक्य में अभिवादन करो। कोई अंग्रेज़ी या बंगाली मत मिलाना।"
+            AppLanguage.ENGLISH ->
+                "Live call connected! Greet ${currentSettings.userName} warmly right now in 1 short, natural sentence strictly in pure English only."
+        }
         val trigger = JSONObject().put(
             "clientContent",
             JSONObject()
@@ -324,10 +351,7 @@ class GeminiLiveWebSocketClient(
                             .put(
                                 "parts",
                                 JSONArray().put(
-                                    JSONObject().put(
-                                        "text",
-                                        "Live call connected! Greet ${currentSettings.userName} warmly right now in 1 short natural sentence."
-                                    )
+                                    JSONObject().put("text", greetingPrompt)
                                 )
                             )
                     )
@@ -408,11 +432,16 @@ class GeminiLiveWebSocketClient(
                 if (rec.state != AudioRecord.STATE_INITIALIZED) {
                     rec.release()
                     stop()
+                    val micErrTitle = when (currentSettings.language) {
+                        AppLanguage.BANGLA -> "মাইক্রোফোন চালু করা যায়নি"
+                        AppLanguage.HINDI -> "माइक्रोफ़ोन शुरू नहीं हो सका"
+                        AppLanguage.ENGLISH -> "Microphone failed to initialize"
+                    }
                     onStateUpdate(
                         LiveCallUiState(
                             status = LiveCallStatus.ERROR,
-                            statusLabel = "Microphone initialize nahi ho paaya",
-                            errorMessage = "AudioRecord initialize fail hua. Mic permission check karein."
+                            statusLabel = micErrTitle,
+                            errorMessage = mayaStringsFor(currentSettings.language).liveCallMicRequiredMsg
                         )
                     )
                     return@launch
@@ -476,7 +505,9 @@ class GeminiLiveWebSocketClient(
             put(fnDecl("see_screen", "Capture and see what is currently on user's phone screen (visual frame + visible buttons/inputs)."))
             put(fnDecl("read_screen", "Read visible text, buttons, and input boxes on screen via Accessibility service."))
             put(fnDecl("tap_screen", "Tap a visible button, icon, or UI element on screen by its text or description.", propStr("label", "Visible text or icon label")))
+            put(fnDecl("tap_at", "Tap an exact screen coordinate on a 0..1000 grid (use @x,y from see_screen/read_screen or visual position when unlabeled).", propInt("x", "Horizontal coordinate 0-1000"), propInt("y", "Vertical coordinate 0-1000")))
             put(fnDecl("long_press", "Long-press a visible UI element on screen by its text or description.", propStr("label", "Visible text or element label")))
+            put(fnDecl("long_press_at", "Long-press an exact screen coordinate on a 0..1000 grid.", propInt("x", "Horizontal coordinate 0-1000"), propInt("y", "Vertical coordinate 0-1000")))
             put(fnDecl("type_text", "Type text into an input field or search bar on screen, optionally pressing Search/Send.", propStr("text", "Text to type"), propStr("targetFieldHint", "Optional field hint or empty for focused input"), propBool("submit", "true to press Search/Send after typing")))
             put(fnDecl("system_navigation", "Perform phone navigation or swipe: home, back, recents, notifications, quick settings, scroll down, scroll up, swipe left, swipe right, lock, or screenshot.", propStr("action", "Navigation or swipe action")))
             put(fnDecl("get_location", "Get user's current approximate coordinates when allowed."))

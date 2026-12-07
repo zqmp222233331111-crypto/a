@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,11 +25,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -53,19 +56,25 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.firebase.attemptAutoSignIn
 import com.example.firebase.onGoogleSignInClicked
+import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
 import com.example.ui.components.FrostedCard
 import com.example.ui.components.MayaAtmosphericBackground
 import com.example.ui.components.NeuralConstellationOrb
+import com.example.ui.i18n.LocalMayaStrings
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(
     onAuthSuccess: () -> Unit,
+    selectedLanguage: AppLanguage = AppLanguage.BANGLA,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val strings = LocalMayaStrings.current
 
     var isSigningIn by remember { mutableStateOf(false) }
     var isCheckingAuto by remember { mutableStateOf(true) }
@@ -100,7 +109,7 @@ fun AuthScreen(
                     .widthIn(max = 440.dp)
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     NeuralConstellationOrb(
@@ -112,7 +121,7 @@ fun AuthScreen(
                     )
                     Image(
                         painter = painterResource(R.drawable.img_maya_avatar_1796470729228),
-                        contentDescription = "Maya Companion",
+                        contentDescription = strings.authAppTitle,
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape),
@@ -121,17 +130,55 @@ fun AuthScreen(
                 }
 
                 Text(
-                    text = "Maya AI Companion",
+                    text = strings.authAppTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Bangla, Banglish, Hinglish, Hindi & English — bilkul free, bina API key jhanjhat ke.",
+                    text = strings.authSubtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
+
+                // Pure Language Selector (Bangla, Hindi, English only)
+                FrostedCard(cornerRadius = 20.dp) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Translate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = strings.authLanguageLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AppLanguage.entries.forEach { lang ->
+                                FilterChip(
+                                    selected = selectedLanguage == lang,
+                                    onClick = { onSelectLanguage(lang) },
+                                    label = { Text(lang.label) },
+                                    modifier = Modifier.testTag("auth_lang_${lang.id}")
+                                )
+                            }
+                        }
+                    }
+                }
 
                 FrostedCard(cornerRadius = 24.dp) {
                     Column(
@@ -139,24 +186,19 @@ fun AuthScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         AuthFeatureRow(
-                            icon = Icons.Default.AutoAwesome,
-                            title = "Live Gemini Intelligence",
-                            subtitle = "Maya, Friday, Venom & Jarvis personas with Vision Scan & Coding Studio"
-                        )
-                        AuthFeatureRow(
                             icon = Icons.Default.GraphicEq,
-                            title = "13 Gemini Voices",
-                            subtitle = "Aoede, Kore, Autonoe, Zephyr aur sabhi real AI voices"
+                            title = strings.authFeatureLiveVoiceTitle,
+                            subtitle = strings.authFeatureLiveVoiceSub
                         )
                         AuthFeatureRow(
-                            icon = Icons.Default.LockOpen,
-                            title = "All Companion Modes Free",
-                            subtitle = "Friendly, Romantic & Intense (18+) unlocked — no license fee"
+                            icon = Icons.Default.Bolt,
+                            title = strings.authFeaturePhoneTitle,
+                            subtitle = strings.authFeaturePhoneSub
                         )
                         AuthFeatureRow(
-                            icon = Icons.Default.CloudDone,
-                            title = "Private Cloud Yaadein Sync",
-                            subtitle = "Tumhare chats, memories aur journal tumhare Google account me safe"
+                            icon = Icons.Default.AutoAwesome,
+                            title = strings.authFeaturePersonalTitle,
+                            subtitle = strings.authFeaturePersonalSub
                         )
                     }
                 }
@@ -189,7 +231,7 @@ fun AuthScreen(
                             },
                             onAuthError = { msg ->
                                 isSigningIn = false
-                                authError = msg
+                                authError = msg.ifBlank { strings.authGoogleError }
                             },
                             scope = scope,
                             onAuthCancelled = {
@@ -211,14 +253,21 @@ fun AuthScreen(
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(if (isCheckingAuto) "Checking account..." else "Signing in...")
+                        Text(strings.authSigningIn)
                     } else {
                         Text(
-                            text = "Sign in with Google",
+                            text = strings.authGoogleButton,
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
                 }
+
+                Text(
+                    text = strings.authPrivacyFooter,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

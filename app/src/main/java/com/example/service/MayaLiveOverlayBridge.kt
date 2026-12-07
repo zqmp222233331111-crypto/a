@@ -1,5 +1,6 @@
 package com.example.service
 
+import com.example.model.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,7 +12,8 @@ data class OverlayOrbState(
     val isMuted: Boolean = false,
     val isScreenShareOn: Boolean = false,
     val isSpeakerOn: Boolean = true,
-    val assistantName: String = "Maya"
+    val assistantName: String = "Maya",
+    val language: AppLanguage = AppLanguage.BANGLA
 )
 
 object MayaLiveOverlayBridge {

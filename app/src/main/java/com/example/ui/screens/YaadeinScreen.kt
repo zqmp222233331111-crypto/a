@@ -43,14 +43,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.remote.MemoryDoc
 import com.example.model.BuiltInTasks
 import com.example.model.LearnedTask
 import com.example.model.UserSettings
 import com.example.ui.components.FrostedCard
+import com.example.ui.i18n.LocalMayaStrings
 import com.example.ui.theme.LocalMayaColors
 
 @Composable
@@ -67,6 +66,7 @@ fun YaadeinScreen(
     modifier: Modifier = Modifier
 ) {
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
     var showAddDialog by remember { mutableStateOf(false) }
     var newMemoryText by remember { mutableStateOf("") }
     var newMemoryCategory by remember { mutableStateOf("about_me") }
@@ -100,14 +100,14 @@ fun YaadeinScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Mere baare me
+            // About Me
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Mere baare me",
+                    text = strings.aboutMeSection,
                     style = MaterialTheme.typography.titleLarge
                 )
                 TextButton(
@@ -119,14 +119,14 @@ fun YaadeinScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add")
+                    Text(strings.addMemoryFabDesc)
                 }
             }
 
             if (aboutMeItems.isEmpty()) {
                 FrostedCard(cornerRadius = 20.dp) {
                     Text(
-                        text = "Abhi khaali hai. Apni details batao ya bio add karo — main yaad rakhungi.",
+                        text = strings.noAboutMeHint,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -142,9 +142,9 @@ fun YaadeinScreen(
                 }
             }
 
-            // Sikhe hue tasks
+            // Learned tasks
             Text(
-                text = "Sikhe hue tasks",
+                text = strings.learnedTasksSection,
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(top = 4.dp)
             )
@@ -180,12 +180,12 @@ fun YaadeinScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "Chalao",
+                                contentDescription = strings.runTaskButton,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Chalao",
+                                text = strings.runTaskButton,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -203,11 +203,11 @@ fun YaadeinScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Baat ke baad khud yaad rakhe",
+                                text = strings.autoMemoryTitle,
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Text(
-                                text = "Har baat khatam hone par kaam ki baatein khud save karti hai",
+                                text = strings.autoMemorySub,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -228,7 +228,7 @@ fun YaadeinScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.privacy_memory_rule),
+                            text = strings.memoriesPrivacyRule,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -243,14 +243,14 @@ fun YaadeinScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Saved Yaadein (${otherMemories.size})",
+                        text = strings.memoriesCountLabel(otherMemories.size),
                         style = MaterialTheme.typography.titleMedium
                     )
                     TextButton(onClick = {
                         newMemoryCategory = "preference"
                         showAddDialog = true
                     }) {
-                        Text("+ Add Note")
+                        Text("+ ${strings.addMemoryFabDesc}")
                     }
                 }
                 otherMemories.forEach { item ->
@@ -269,13 +269,8 @@ fun YaadeinScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Backup & restore",
+                        text = strings.backupRestoreTitle,
                         style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Apni yaadein, journal aur chats JSON file me export ya restore karo.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -289,7 +284,7 @@ fun YaadeinScreen(
                         ) {
                             Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export")
+                            Text(strings.backupExportButton)
                         }
                         OutlinedButton(
                             onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -299,7 +294,7 @@ fun YaadeinScreen(
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Restore")
+                            Text(strings.backupImportButton)
                         }
                     }
                 }
@@ -312,12 +307,12 @@ fun YaadeinScreen(
     if (showAddDialog) {
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text("Nayi Yaad Save Karo") },
+            title = { Text(strings.addMemoryDialogTitle) },
             text = {
                 OutlinedTextField(
                     value = newMemoryText,
                     onValueChange = { newMemoryText = it },
-                    label = { Text("Apni baat, pasand ya routine likho") },
+                    label = { Text(strings.addMemoryContentLabel) },
                     minLines = 2
                 )
             },
@@ -327,11 +322,11 @@ fun YaadeinScreen(
                     newMemoryText = ""
                     showAddDialog = false
                 }) {
-                    Text("Save")
+                    Text(strings.save)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showAddDialog = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -340,12 +335,12 @@ fun YaadeinScreen(
     if (activeTask != null) {
         AlertDialog(
             onDismissRequest = { selectedTask = null },
-            title = { Text(activeTask.title) },
+            title = { Text(strings.runTaskDialogTitle(activeTask.title)) },
             text = {
                 OutlinedTextField(
                     value = taskTopic,
                     onValueChange = { taskTopic = it },
-                    label = { Text("Topic ya subject likho") },
+                    label = { Text(strings.runTaskTopicLabel) },
                     singleLine = false
                 )
             },
@@ -355,11 +350,11 @@ fun YaadeinScreen(
                     selectedTask = null
                     onRunTaskInChat(fullPrompt)
                 }) {
-                    Text("Chalao")
+                    Text(strings.runTaskButton)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { selectedTask = null }) { Text("Cancel") }
+                TextButton(onClick = { selectedTask = null }) { Text(strings.cancel) }
             }
         )
     }
@@ -371,6 +366,7 @@ private fun MemoryCard(
     onTogglePin: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val strings = LocalMayaStrings.current
     FrostedCard(cornerRadius = 18.dp) {
         Row(
             modifier = Modifier
@@ -386,14 +382,14 @@ private fun MemoryCard(
             IconButton(onClick = onTogglePin) {
                 Icon(
                     imageVector = Icons.Default.PushPin,
-                    contentDescription = "Pin memory",
+                    contentDescription = strings.pinMemoryDesc,
                     tint = if (item.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             IconButton(onClick = onDelete) {
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = "Delete memory",
+                    contentDescription = strings.deleteMemoryDesc,
                     tint = MaterialTheme.colorScheme.error
                 )
             }

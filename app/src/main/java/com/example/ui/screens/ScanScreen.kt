@@ -53,6 +53,7 @@ import coil.compose.AsyncImage
 import com.example.model.UserSettings
 import com.example.ui.components.FirebaseAiNoticeBanner
 import com.example.ui.components.FrostedCard
+import com.example.ui.i18n.LocalMayaStrings
 import com.example.viewmodel.ToolUiState
 import java.io.File
 
@@ -65,9 +66,10 @@ fun ScanScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalMayaStrings.current
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
     var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var promptText by remember { mutableStateOf("Explain everything in this image clearly.") }
+    var promptText by remember(strings.scanPresetExplain) { mutableStateOf(strings.scanPresetExplain) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
 
     val galleryLauncher = rememberLauncherForActivityResult(
@@ -101,7 +103,7 @@ fun ScanScreen(
         if (granted) {
             launchCameraCapture()
         } else {
-            permissionMessage = "Camera permission denied — you can still pick a photo from Gallery."
+            permissionMessage = strings.scanCamPermissionDenied
         }
     }
 
@@ -127,7 +129,7 @@ fun ScanScreen(
                     if (selectedUri != null) {
                         AsyncImage(
                             model = selectedUri,
-                            contentDescription = "Scanned image",
+                            contentDescription = strings.scanSelectedImageDesc,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(210.dp)
@@ -143,11 +145,11 @@ fun ScanScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Camera ya Gallery se photo scan karo",
+                            text = strings.scanHeaderTitle,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Padhai, homework, document ya kisi bhi cheez ke baare me ${settings.assistantName} se poochho.",
+                            text = strings.scanHeaderSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -174,7 +176,7 @@ fun ScanScreen(
                         ) {
                             Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Camera")
+                            Text(strings.scanCameraButton)
                         }
 
                         OutlinedButton(
@@ -189,7 +191,7 @@ fun ScanScreen(
                         ) {
                             Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Gallery")
+                            Text(strings.scanGalleryButton)
                         }
                     }
 
@@ -209,10 +211,9 @@ fun ScanScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
-                    "Solve this homework step-by-step",
-                    "Extract & translate text to Bangla",
-                    "Identify this object",
-                    "Review code in screenshot"
+                    strings.scanPresetExplain,
+                    strings.scanPresetSummarize,
+                    strings.scanPresetSolve
                 ).forEach { preset ->
                     AssistChip(
                         onClick = { promptText = preset },
@@ -224,7 +225,7 @@ fun ScanScreen(
             OutlinedTextField(
                 value = promptText,
                 onValueChange = { promptText = it },
-                label = { Text("Kya poochhna hai?") },
+                label = { Text(strings.scanPromptLabel) },
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -237,7 +238,7 @@ fun ScanScreen(
                     .height(52.dp)
                     .testTag("scan_analyze_button")
             ) {
-                Text("${settings.assistantName} se Scan Analyze karo")
+                Text(strings.scanResultHeader(settings.assistantName))
             }
 
             when (scanState) {
@@ -245,7 +246,7 @@ fun ScanScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Scanning image...")
+                        Text(strings.scanLoading(settings.assistantName))
                     }
                 }
                 is ToolUiState.Streaming -> {

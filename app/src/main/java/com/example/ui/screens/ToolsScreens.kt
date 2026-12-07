@@ -63,6 +63,7 @@ import com.example.data.remote.RuleDoc
 import com.example.model.UserSettings
 import com.example.ui.components.FirebaseAiNoticeBanner
 import com.example.ui.components.FrostedCard
+import com.example.ui.i18n.LocalMayaStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.viewmodel.ToolUiState
 
@@ -74,14 +75,16 @@ fun JournalScreen(
     onDeleteEntry: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     val moods = listOf(
-        Triple("Pyaar bhari", "💖", "Sab badhiya"),
-        Triple("Khush", "😊", "Mast din"),
-        Triple("Shant", "🌿", "Peaceful"),
-        Triple("Focused", "⚡", "Kaam pe dhyan"),
-        Triple("Udaas", "🌧️", "Thoda low")
+        Triple(strings.moodRomantic, "💖", strings.moodRomantic),
+        Triple(strings.moodHappy, "😊", strings.moodHappy),
+        Triple(strings.moodCalm, "🌿", strings.moodCalm),
+        Triple(strings.moodFocused, "⚡", strings.moodFocused),
+        Triple(strings.moodLow, "🌧️", strings.moodLow)
     )
-    var selectedMood by remember { mutableStateOf(moods.first()) }
+    var selectedMoodIndex by remember { mutableStateOf(0) }
+    val selectedMood = moods[selectedMoodIndex.coerceIn(moods.indices)]
     var title by remember { mutableStateOf("") }
     var content by remember { mutableStateOf("") }
 
@@ -102,12 +105,12 @@ fun JournalScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Aaj ka Mood & Journal", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.journalScreenTitle, style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        moods.forEach { mood ->
+                        moods.forEachIndexed { idx, mood ->
                             FilterChip(
-                                selected = selectedMood.first == mood.first,
-                                onClick = { selectedMood = mood },
+                                selected = selectedMoodIndex == idx,
+                                onClick = { selectedMoodIndex = idx },
                                 label = { Text("${mood.second} ${mood.first}") }
                             )
                         }
@@ -115,14 +118,14 @@ fun JournalScreen(
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Title (optional)") },
+                        label = { Text(strings.journalTitleLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = content,
                         onValueChange = { content = it },
-                        label = { Text("Aaj ke baare me likho...") },
+                        label = { Text(strings.journalNoteLabel) },
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -130,7 +133,7 @@ fun JournalScreen(
                         onClick = {
                             onAddEntry(
                                 title,
-                                content.ifBlank { "Mood update: ${selectedMood.first}" },
+                                content.ifBlank { selectedMood.first },
                                 selectedMood.first,
                                 selectedMood.second,
                                 selectedMood.third
@@ -144,7 +147,7 @@ fun JournalScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Save Journal & Mood")
+                        Text(strings.save)
                     }
                 }
             }
@@ -172,7 +175,7 @@ fun JournalScreen(
                         IconButton(onClick = { onDeleteEntry(entry.id) }) {
                             Icon(
                                 Icons.Default.DeleteOutline,
-                                contentDescription = "Delete entry",
+                                contentDescription = strings.delete,
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
@@ -192,8 +195,9 @@ fun CodingStudioScreen(
     onGenerateCode: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var selectedLanguage by remember { mutableStateOf("HTML") }
-    var prompt by remember { mutableStateOf("A glowing portfolio hero card") }
+    var prompt by remember { mutableStateOf("") }
     var showPreview by remember { mutableStateOf(false) }
 
     Box(
@@ -210,7 +214,7 @@ fun CodingStudioScreen(
         ) {
             Image(
                 painter = painterResource(R.drawable.img_coding_banner_1796470730430),
-                contentDescription = "Website and coding studio",
+                contentDescription = strings.codingTitle,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(120.dp)
@@ -228,7 +232,7 @@ fun CodingStudioScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Website / Coding Studio", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.codingTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("HTML", "Kotlin", "Python", "JavaScript").forEach { lang ->
@@ -242,18 +246,18 @@ fun CodingStudioScreen(
                     OutlinedTextField(
                         value = prompt,
                         onValueChange = { prompt = it },
-                        label = { Text("Kya code ya website banwani hai?") },
+                        label = { Text(strings.codingPromptPlaceholder) },
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
-                        onClick = { onGenerateCode(prompt, selectedLanguage) },
+                        onClick = { onGenerateCode(prompt.ifBlank { strings.codingPromptPlaceholder }, selectedLanguage) },
                         enabled = codingState !is ToolUiState.Loading,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("generate_code_button")
                     ) {
-                        Text("${settings.assistantName} se Code Banao")
+                        Text(strings.codingGenerateButton)
                     }
                 }
             }
@@ -268,7 +272,7 @@ fun CodingStudioScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Generating code...")
+                    Text(strings.codingGenerating)
                 }
             }
 
@@ -280,7 +284,7 @@ fun CodingStudioScreen(
                     ) {
                         Icon(Icons.Default.Visibility, contentDescription = null)
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (showPreview) "Show Code" else "Live HTML Preview")
+                        Text(if (showPreview) strings.codingShowCode else strings.codingLivePreviewTitle)
                     }
                 }
 
@@ -326,8 +330,10 @@ fun GamesScreen(
     onPlayMove: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val games = listOf("Riddle Master", "Word Chain", "Fantasy Roleplay")
-    var activeGame by remember { mutableStateOf(games.first()) }
+    val strings = LocalMayaStrings.current
+    val games = listOf(strings.gameRiddleTitle, strings.gameWordTitle, strings.gameMemoryTitle)
+    var selectedGameIndex by remember { mutableStateOf(0) }
+    val activeGame = games[selectedGameIndex.coerceIn(games.indices)]
     var moveInput by remember { mutableStateOf("") }
 
     Box(
@@ -352,13 +358,18 @@ fun GamesScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.SportsEsports, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Games with ${settings.assistantName}", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.gamesTitle, style = MaterialTheme.typography.titleMedium)
                     }
+                    Text(
+                        text = strings.gamesHeaderSub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        games.forEach { game ->
+                        games.forEachIndexed { idx, game ->
                             FilterChip(
-                                selected = activeGame == game,
-                                onClick = { activeGame = game },
+                                selected = selectedGameIndex == idx,
+                                onClick = { selectedGameIndex = idx },
                                 label = { Text(game) }
                             )
                         }
@@ -366,13 +377,13 @@ fun GamesScreen(
                     OutlinedTextField(
                         value = moveInput,
                         onValueChange = { moveInput = it },
-                        label = { Text("Apna jawab ya move likho") },
+                        label = { Text(strings.gameYourMoveLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
                         onClick = {
-                            onPlayMove(activeGame, moveInput.ifBlank { "Start!" })
+                            onPlayMove(activeGame, moveInput.ifBlank { strings.gameDefaultStartMove })
                             moveInput = ""
                         },
                         enabled = gameState !is ToolUiState.Loading,
@@ -380,7 +391,7 @@ fun GamesScreen(
                             .fillMaxWidth()
                             .testTag("play_game_button")
                     ) {
-                        Text("Play Turn")
+                        Text(strings.gameSendMoveButton)
                     }
                 }
             }
@@ -405,6 +416,7 @@ fun GamesScreen(
 fun BrowserHelperScreen(
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var urlInput by remember { mutableStateOf("https://en.wikipedia.org") }
     var activeUrl by remember { mutableStateOf("https://en.wikipedia.org") }
 
@@ -423,6 +435,7 @@ fun BrowserHelperScreen(
                 value = urlInput,
                 onValueChange = { urlInput = it },
                 leadingIcon = { Icon(Icons.Default.Public, contentDescription = null) },
+                placeholder = { Text(strings.browserSearchLabel) },
                 singleLine = true,
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier.weight(1f)
@@ -438,7 +451,7 @@ fun BrowserHelperScreen(
                     }
                 }
             ) {
-                Text("Go")
+                Text(strings.browserGoButton)
             }
         }
 
@@ -476,6 +489,7 @@ fun RulesScreen(
     onDeleteRule: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var newRule by remember { mutableStateOf("") }
 
     Box(
@@ -495,16 +509,16 @@ fun RulesScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Maya ke Rules", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.rulesTitle, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "Yahan apni custom rules add karo jo assistant hamesha follow kare.",
+                        text = strings.rulesBannerText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = newRule,
                         onValueChange = { newRule = it },
-                        label = { Text("Naya rule likho...") },
+                        label = { Text(strings.rulesTextLabel) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
@@ -516,7 +530,7 @@ fun RulesScreen(
                             .fillMaxWidth()
                             .testTag("add_rule_button")
                     ) {
-                        Text("Add Rule")
+                        Text(strings.rulesAddDialogTitle)
                     }
                 }
             }
@@ -539,7 +553,7 @@ fun RulesScreen(
                         IconButton(onClick = { onDeleteRule(rule.id) }) {
                             Icon(
                                 Icons.Default.DeleteOutline,
-                                contentDescription = "Delete rule",
+                                contentDescription = strings.delete,
                                 tint = MaterialTheme.colorScheme.error
                             )
                         }
@@ -558,6 +572,7 @@ fun QuickActionsScreen(
     onOpenMusicIntent: (String) -> Intent,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     val context = LocalContext.current
     var songQuery by remember(settings.favoriteSong) { mutableStateOf(settings.favoriteSong) }
     var dialNumber by remember { mutableStateOf("") }
@@ -587,12 +602,12 @@ fun QuickActionsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.MusicNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Play Music (${settings.musicApp.label})", style = MaterialTheme.typography.titleMedium)
+                        Text("${strings.quickActionMusic} (${settings.musicApp.label})", style = MaterialTheme.typography.titleMedium)
                     }
                     OutlinedTextField(
                         value = songQuery,
                         onValueChange = { songQuery = it },
-                        label = { Text("Song name") },
+                        label = { Text(strings.quickMusicSongLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -600,7 +615,7 @@ fun QuickActionsScreen(
                         onClick = { runCatching { context.startActivity(onOpenMusicIntent(songQuery)) } },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Open in ${settings.musicApp.label}")
+                        Text(strings.quickMusicPlay)
                     }
                 }
             }
@@ -613,12 +628,12 @@ fun QuickActionsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Call, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Quick Call Dialer", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.phoneCallBtn, style = MaterialTheme.typography.titleMedium)
                     }
                     OutlinedTextField(
                         value = dialNumber,
                         onValueChange = { dialNumber = it },
-                        label = { Text("Phone number") },
+                        label = { Text(strings.phoneNumberLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -631,7 +646,7 @@ fun QuickActionsScreen(
                         enabled = dialNumber.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Open Dialer")
+                        Text(strings.phoneCallBtn)
                     }
                 }
             }
@@ -644,19 +659,19 @@ fun QuickActionsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Sms, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Draft & Send SMS / Message", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.phoneSmsBtn, style = MaterialTheme.typography.titleMedium)
                     }
                     OutlinedTextField(
                         value = smsPhone,
                         onValueChange = { smsPhone = it },
-                        label = { Text("Recipient number") },
+                        label = { Text(strings.phoneNumberLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = smsBody,
                         onValueChange = { smsBody = it },
-                        label = { Text("Message text") },
+                        label = { Text(strings.phoneSmsTextLabel) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
@@ -669,7 +684,7 @@ fun QuickActionsScreen(
                         enabled = smsBody.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Send via Messages")
+                        Text(strings.phoneSmsBtn)
                     }
                 }
             }
@@ -682,26 +697,26 @@ fun QuickActionsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Compose Email", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.aiEmailTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     OutlinedTextField(
                         value = emailTo,
                         onValueChange = { emailTo = it },
-                        label = { Text("To email") },
+                        label = { Text(strings.aiEmailToLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = emailSubject,
                         onValueChange = { emailSubject = it },
-                        label = { Text("Subject") },
+                        label = { Text(strings.aiEmailTopicLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = emailBody,
                         onValueChange = { emailBody = it },
-                        label = { Text("Body") },
+                        label = { Text(strings.aiEmailDetailsLabel) },
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -716,7 +731,7 @@ fun QuickActionsScreen(
                         enabled = emailTo.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Open Email App")
+                        Text(strings.aiEmailOpenAppBtn)
                     }
                 }
             }

@@ -1,16 +1,5 @@
 <resources>
     <string name="app_name">Maya</string>
-    <string name="firebase_notice_banner">Live Gemini AI active • Free &amp; Unlimited.</string>
-    <string name="sample_badge">Restored</string>
-    <string name="free_unlimited_badge">Free &amp; Unlimited • All Modes Unlocked</string>
-    <string name="privacy_memory_rule">Passwords, OTP, PIN aur card numbers kabhi save nahi hote. Tumhari yaadein tumhare Google account ke saath securely sync rehti hain.</string>
-    <string name="companion_rule_summary">Friendly: adult topics pe seedhe, bina judge kiye jawab, koi flirting nahi, koi scene nahi. Romantic: thodi garmi aur ishaaron wali flirting, phir parda gir jaata hai. Intense (18+): chahat, jism aur raat ki baatein khul ke — phir bhi wo private parts ka naam nahi legi, koi act step by step nahi sunayegi, porn wali bhasha nahi bolegi. Custom: tumhara likha naam, rishta aur description hi chalta hai — aur sab levels me 18+ safety lock active rehta hai.</string>
-    <string name="companion_minor_rule">18 se kam umar ke kisi ke bhi saath kuch nahi, kisi level pe nahi, kisi roop me nahi. Agar kisi bachche ki awaaz ya baatein sunai deti hain, to us baatcheet ke baaki hisse ke liye level Friendly pe aa jaata hai.</string>
-    <string name="nav_home">Home</string>
-    <string name="nav_scan">Scan</string>
-    <string name="nav_yaadein">Yaadein</string>
-    <string name="nav_chat">Chat</string>
-    <string name="nav_voice">Speak with Maya</string>
     <string name="accessibility_service_description">Allows Maya to read visible screen text, tap controls, and navigate your phone when you ask during voice commands.</string>
     <string name="notification_listener_label">Maya Notification Reader</string>
 </resources>

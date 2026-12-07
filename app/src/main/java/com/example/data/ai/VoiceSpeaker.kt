@@ -123,6 +123,7 @@ class VoiceSpeaker(
                                 apiKey = geminiApiKey,
                                 text = cleanedText,
                                 voiceProfile = voiceProfile,
+                                language = language,
                                 persona = persona,
                                 companionLevel = companionLevel
                             )
@@ -133,7 +134,13 @@ class VoiceSpeaker(
                 } else {
                     if (geminiApiKey.isBlank()) {
                         _isSpeaking.value = false
-                        onError("Gemini voice ke liye API key add karein.")
+                        onError(
+                            when (language) {
+                                AppLanguage.BANGLA -> "ভয়েসের জন্য আপনার Gemini API Key দিন।"
+                                AppLanguage.HINDI -> "वॉइस के लिए कृपया अपनी Gemini API Key दर्ज करें।"
+                                AppLanguage.ENGLISH -> "Please add your Gemini API Key for voice playback."
+                            }
+                        )
                         onFinished()
                         return@launch
                     }
@@ -141,6 +148,7 @@ class VoiceSpeaker(
                         apiKey = geminiApiKey,
                         text = cleanedText,
                         voiceProfile = voiceProfile,
+                        language = language,
                         persona = persona,
                         companionLevel = companionLevel
                     )
@@ -148,7 +156,13 @@ class VoiceSpeaker(
 
                 if (wavBytes == null || wavBytes.isEmpty()) {
                     _isSpeaking.value = false
-                    onError("Gemini voice audio empty aaya.")
+                    onError(
+                        when (language) {
+                            AppLanguage.BANGLA -> "ভয়েস অডিও পাওয়া যায়নি।"
+                            AppLanguage.HINDI -> "वॉइस ऑडियो प्राप्त नहीं हुआ।"
+                            AppLanguage.ENGLISH -> "Voice audio returned empty."
+                        }
+                    )
                     onFinished()
                     return@launch
                 }
@@ -156,7 +170,13 @@ class VoiceSpeaker(
             } catch (e: TimeoutCancellationException) {
                 _isSpeaking.value = false
                 Log.e(TTS_TAG, "Gemini TTS timed out", e)
-                onError("Gemini voice timed out. Please try again.")
+                onError(
+                    when (language) {
+                        AppLanguage.BANGLA -> "ভয়েস সময়সীমা শেষ হয়েছে। আবার চেষ্টা করুন।"
+                        AppLanguage.HINDI -> "वॉइस समय समाप्त हो गया। कृपया पुनः प्रयास करें।"
+                        AppLanguage.ENGLISH -> "Voice timed out. Please try again."
+                    }
+                )
                 onFinished()
             } catch (e: CancellationException) {
                 _isSpeaking.value = false
@@ -164,7 +184,13 @@ class VoiceSpeaker(
             } catch (e: Exception) {
                 _isSpeaking.value = false
                 Log.e(TTS_TAG, "Gemini TTS synthesis failed", e)
-                onError(e.localizedMessage ?: "Gemini voice playback failed.")
+                onError(
+                    e.localizedMessage ?: when (language) {
+                        AppLanguage.BANGLA -> "ভয়েস চালানো যায়নি।"
+                        AppLanguage.HINDI -> "वॉइस प्लेबैक विफल रहा।"
+                        AppLanguage.ENGLISH -> "Voice playback failed."
+                    }
+                )
                 onFinished()
             }
         }
@@ -199,8 +225,8 @@ class VoiceSpeaker(
         companionLevel: CompanionLevel
     ): ByteArray? {
         val languageCode = when (language) {
-            AppLanguage.BANGLA, AppLanguage.BANGLISH -> "bn-BD"
-            AppLanguage.HINDI, AppLanguage.HINGLISH -> "hi-IN"
+            AppLanguage.BANGLA -> "bn-BD"
+            AppLanguage.HINDI -> "hi-IN"
             AppLanguage.ENGLISH -> "en-US"
         }
 
@@ -252,18 +278,24 @@ class VoiceSpeaker(
         apiKey: String,
         text: String,
         voiceProfile: VoiceProfile,
+        language: AppLanguage,
         persona: AssistantPersona,
         companionLevel: CompanionLevel
     ): ByteArray? = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         val stylePrefix = buildStylePrompt(voiceProfile, persona, companionLevel)
+        val langInstruction = when (language) {
+            AppLanguage.BANGLA -> "Speak strictly in natural Bengali (bn-BD) accent and pronunciation with $stylePrefix tone"
+            AppLanguage.HINDI -> "Speak strictly in natural Hindi (hi-IN) accent and pronunciation with $stylePrefix tone"
+            AppLanguage.ENGLISH -> "Speak strictly in natural English (en-US) with $stylePrefix tone"
+        }
         val payload = JSONObject()
             .put(
                 "contents",
                 JSONArray().put(
                     JSONObject().put(
                         "parts",
-                        JSONArray().put(JSONObject().put("text", "Speak naturally in $stylePrefix tone: $text"))
+                        JSONArray().put(JSONObject().put("text", "$langInstruction: $text"))
                     )
                 )
             )

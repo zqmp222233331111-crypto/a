@@ -25,11 +25,20 @@ class ConnectorsRepository {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    suspend fun fetchGitHubRepos(username: String, token: String = ""): Result<List<GitHubRepoSummary>> =
+    suspend fun fetchGitHubRepos(
+        username: String,
+        token: String = "",
+        language: com.example.model.AppLanguage = com.example.model.AppLanguage.BANGLA
+    ): Result<List<GitHubRepoSummary>> =
         withContext(Dispatchers.IO) {
             val cleanUser = username.trim()
             if (cleanUser.isBlank()) {
-                return@withContext Result.failure(IllegalArgumentException("GitHub username likho."))
+                val msg = when (language) {
+                    com.example.model.AppLanguage.BANGLA -> "অনুগ্রহ করে GitHub ইউজারনেম লিখুন।"
+                    com.example.model.AppLanguage.HINDI -> "कृपया GitHub यूज़रनेम लिखें।"
+                    com.example.model.AppLanguage.ENGLISH -> "Please enter a GitHub username."
+                }
+                return@withContext Result.failure(IllegalArgumentException(msg))
             }
             try {
                 val url = "https://api.github.com/users/${java.net.URLEncoder.encode(cleanUser, "UTF-8")}/repos?sort=updated&per_page=10"
@@ -70,13 +79,19 @@ class ConnectorsRepository {
     suspend fun sendTelegramBotMessage(
         botToken: String,
         chatId: String,
-        message: String
+        message: String,
+        language: com.example.model.AppLanguage = com.example.model.AppLanguage.BANGLA
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanToken = botToken.trim()
         val cleanChatId = chatId.trim()
         val cleanMsg = message.trim()
         if (cleanToken.isBlank() || cleanChatId.isBlank() || cleanMsg.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Bot Token, Chat ID aur message sabhi zaroori hain."))
+            val err = when (language) {
+                com.example.model.AppLanguage.BANGLA -> "Bot Token, Chat ID এবং বার্তা—তিনটিই প্রয়োজন।"
+                com.example.model.AppLanguage.HINDI -> "Bot Token, Chat ID और संदेश—तीनों आवश्यक हैं।"
+                com.example.model.AppLanguage.ENGLISH -> "Bot Token, Chat ID, and message are all required."
+            }
+            return@withContext Result.failure(IllegalArgumentException(err))
         }
         try {
             val payload = JSONObject().apply {
@@ -95,7 +110,12 @@ class ConnectorsRepository {
                         IllegalStateException("Telegram error (${response.code}): ${desc.ifBlank { response.message }}")
                     )
                 }
-                Result.success("Telegram message bhej diya gaya!")
+                val ok = when (language) {
+                    com.example.model.AppLanguage.BANGLA -> "Telegram বার্তা পাঠানো হয়েছে!"
+                    com.example.model.AppLanguage.HINDI -> "Telegram संदेश भेज दिया गया है!"
+                    com.example.model.AppLanguage.ENGLISH -> "Telegram message sent!"
+                }
+                Result.success(ok)
             }
         } catch (e: Exception) {
             Result.failure(e)

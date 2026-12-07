@@ -16,6 +16,7 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
+import com.example.model.AppLanguage
 import com.example.model.MusicAppChoice
 import com.example.service.MayaAccessibilityService
 import com.example.service.MayaNotificationListenerService
@@ -31,33 +32,80 @@ data class DeviceActionResult(
 class PhoneController(context: Context) {
     private val appContext = context.applicationContext
 
+    @Volatile
+    var language: AppLanguage = AppLanguage.BANGLA
+
+    private fun msg(bn: String, hi: String, en: String): String = when (language) {
+        AppLanguage.BANGLA -> bn
+        AppLanguage.HINDI -> hi
+        AppLanguage.ENGLISH -> en
+    }
+
     fun toggleFlashlight(turnOn: Boolean): DeviceActionResult {
         return try {
             val cameraManager = appContext.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val cameraId = cameraManager.cameraIdList.firstOrNull { id ->
                 cameraManager.getCameraCharacteristics(id)
                     .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            } ?: return DeviceActionResult(false, "Is device me flashlight available nahi hai.")
+            } ?: return DeviceActionResult(
+                false,
+                msg(
+                    "এই ডিভাইসে ফ্ল্যাশলাইট নেই।",
+                    "इस डिवाइस में फ्लैशलाइट उपलब्ध नहीं है।",
+                    "Flashlight is not available on this device."
+                )
+            )
             cameraManager.setTorchMode(cameraId, turnOn)
-            DeviceActionResult(true, if (turnOn) "Flashlight ON kar diya." else "Flashlight OFF kar diya.")
+            DeviceActionResult(
+                true,
+                if (turnOn) {
+                    msg("ফ্ল্যাশলাইট চালু করা হয়েছে।", "फ्लैशलाइट चालू कर दी गई है।", "Flashlight turned ON.")
+                } else {
+                    msg("ফ্ল্যাশলাইট বন্ধ করা হয়েছে।", "फ्लैशलाइट बंद कर दी गई है।", "Flashlight turned OFF.")
+                }
+            )
         } catch (e: Exception) {
-            DeviceActionResult(false, e.localizedMessage ?: "Flashlight toggle nahi ho paaya.")
+            DeviceActionResult(
+                false,
+                e.localizedMessage ?: msg(
+                    "ফ্ল্যাশলাইট চালু বা বন্ধ করা যায়নি।",
+                    "फ्लैशलाइट बदली नहीं जा सकी।",
+                    "Could not toggle flashlight."
+                )
+            )
         }
     }
 
     fun setAlarm(hour: Int, minute: Int, label: String): DeviceActionResult {
         return try {
+            val h = hour.coerceIn(0, 23)
+            val m = minute.coerceIn(0, 59)
             val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
-                putExtra(AlarmClock.EXTRA_HOUR, hour.coerceIn(0, 23))
-                putExtra(AlarmClock.EXTRA_MINUTES, minute.coerceIn(0, 59))
-                putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Maya Alarm" })
+                putExtra(AlarmClock.EXTRA_HOUR, h)
+                putExtra(AlarmClock.EXTRA_MINUTES, m)
+                putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Alarm" })
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(intent)
-            DeviceActionResult(true, "Alarm set prompt khol diya: %02d:%02d".format(hour.coerceIn(0, 23), minute.coerceIn(0, 59)))
+            val formattedTime = "%02d:%02d".format(h, m)
+            DeviceActionResult(
+                true,
+                msg(
+                    "অ্যালার্ম সেট খোলা হয়েছে: $formattedTime",
+                    "अलार्म सेट खोला गया: $formattedTime",
+                    "Alarm prompt opened: $formattedTime"
+                )
+            )
         } catch (e: Exception) {
-            DeviceActionResult(false, e.localizedMessage ?: "Alarm app nahi khul paaya.")
+            DeviceActionResult(
+                false,
+                e.localizedMessage ?: msg(
+                    "অ্যালার্ম অ্যাপ খোলা যায়নি।",
+                    "अलार्म ऐप नहीं खुल सका।",
+                    "Could not open alarm app."
+                )
+            )
         }
     }
 
@@ -66,14 +114,28 @@ class PhoneController(context: Context) {
             val safeSeconds = seconds.coerceIn(5, 86_400)
             val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
                 putExtra(AlarmClock.EXTRA_LENGTH, safeSeconds)
-                putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Maya Timer" })
+                putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Timer" })
                 putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(intent)
-            DeviceActionResult(true, "Timer start prompt khol diya: ${safeSeconds}s")
+            DeviceActionResult(
+                true,
+                msg(
+                    "টাইমার শুরু খোলা হয়েছে: $safeSeconds সেকেন্ড",
+                    "टाइमर शुरू खोला गया: $safeSeconds सेकंड",
+                    "Timer prompt opened: ${safeSeconds}s"
+                )
+            )
         } catch (e: Exception) {
-            DeviceActionResult(false, e.localizedMessage ?: "Timer app nahi khul paaya.")
+            DeviceActionResult(
+                false,
+                e.localizedMessage ?: msg(
+                    "টাইমার অ্যাপ খোলা যায়নি।",
+                    "टाइमर ऐप नहीं खुल सका।",
+                    "Could not open timer app."
+                )
+            )
         }
     }
 
@@ -110,7 +172,14 @@ class PhoneController(context: Context) {
     fun makePhoneCall(target: String): DeviceActionResult {
         val (resolvedNumber, contactName) = resolveContactNumber(target)
         if (resolvedNumber.isBlank() || resolvedNumber.none { it.isDigit() }) {
-            return DeviceActionResult(false, "Contact ya phone number nahi mila: $target")
+            return DeviceActionResult(
+                false,
+                msg(
+                    "কন্টাক্ট বা ফোন নম্বর পাওয়া যায়নি: $target",
+                    "संपर्क या फ़ोन नंबर नहीं मिला: $target",
+                    "Contact or phone number not found: $target"
+                )
+            )
         }
         val hasCallPerm = ContextCompat.checkSelfPermission(
             appContext,
@@ -125,10 +194,21 @@ class PhoneController(context: Context) {
             val who = contactName?.let { "$it ($resolvedNumber)" } ?: resolvedNumber
             DeviceActionResult(
                 true,
-                if (hasCallPerm) "Call laga rahi hoon: $who" else "Dialer khol diya: $who"
+                if (hasCallPerm) {
+                    msg("কল করা হচ্ছে: $who", "कॉल किया जा रहा है: $who", "Calling: $who")
+                } else {
+                    msg("ডায়ালার খোলা হয়েছে: $who", "डायलर खोला गया: $who", "Opened dialer: $who")
+                }
             )
         } catch (e: Exception) {
-            DeviceActionResult(false, e.localizedMessage ?: "Call nahi lag paayi.")
+            DeviceActionResult(
+                false,
+                e.localizedMessage ?: msg(
+                    "কল করা যায়নি।",
+                    "कॉल नहीं हो सका।",
+                    "Could not place call."
+                )
+            )
         }
     }
 
@@ -136,7 +216,14 @@ class PhoneController(context: Context) {
         val (resolvedNumber, contactName) = resolveContactNumber(target)
         val cleanMsg = message.trim()
         if (resolvedNumber.isBlank() || resolvedNumber.none { it.isDigit() }) {
-            return DeviceActionResult(false, "SMS bhejne ke liye valid number ya contact nahi mila: $target")
+            return DeviceActionResult(
+                false,
+                msg(
+                    "সঠিক নম্বর বা কন্টাক্ট পাওয়া যায়নি: $target",
+                    "सही नंबर या संपर्क नहीं मिला: $target",
+                    "Valid number or contact not found: $target"
+                )
+            )
         }
         val who = contactName?.let { "$it ($resolvedNumber)" } ?: resolvedNumber
         val hasSmsPerm = ContextCompat.checkSelfPermission(
@@ -159,7 +246,14 @@ class PhoneController(context: Context) {
                 }
             }.isSuccess
             if (sent) {
-                return DeviceActionResult(true, "$who ko SMS bhej diya.")
+                return DeviceActionResult(
+                    true,
+                    msg(
+                        "$who-কে এসএমএস পাঠানো হয়েছে।",
+                        "$who को एसएमएस भेज दिया गया है।",
+                        "SMS sent to $who."
+                    )
+                )
             }
         }
         return try {
@@ -168,9 +262,23 @@ class PhoneController(context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(intent)
-            DeviceActionResult(true, "Messages app me $who ke liye SMS ready kar diya.")
+            DeviceActionResult(
+                true,
+                msg(
+                    "মেসেজ অ্যাপে $who-এর জন্য বার্তা প্রস্তুত করা হয়েছে।",
+                    "मैसेज ऐप में $who के लिए संदेश तैयार कर दिया गया है।",
+                    "Prepared SMS draft for $who in Messages app."
+                )
+            )
         } catch (e: Exception) {
-            DeviceActionResult(false, e.localizedMessage ?: "SMS app nahi khul paaya.")
+            DeviceActionResult(
+                false,
+                e.localizedMessage ?: msg(
+                    "এসএমএস অ্যাপ খোলা যায়নি।",
+                    "एसएमएस ऐप नहीं खुल सका।",
+                    "Could not open SMS app."
+                )
+            )
         }
     }
 
@@ -182,9 +290,23 @@ class PhoneController(context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(intent)
-            DeviceActionResult(true, "Email app me draft khol diya.")
+            DeviceActionResult(
+                true,
+                msg(
+                    "ইমেইল অ্যাপে খসড়া খোলা হয়েছে।",
+                    "ईमेल ऐप में ड्राफ्ट खोला गया।",
+                    "Opened draft in Email app."
+                )
+            )
         } catch (e: Exception) {
-            DeviceActionResult(false, e.localizedMessage ?: "Email app nahi khul paaya.")
+            DeviceActionResult(
+                false,
+                e.localizedMessage ?: msg(
+                    "ইমেইল অ্যাপ খোলা যায়নি।",
+                    "ईमेल ऐप नहीं खुल सका।",
+                    "Could not open Email app."
+                )
+            )
         }
     }
 
@@ -200,16 +322,37 @@ class PhoneController(context: Context) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(intent)
-            DeviceActionResult(true, "${choice.label} me \"$query\" khol diya.")
+            DeviceActionResult(
+                true,
+                msg(
+                    "${choice.label}-এ \"$query\" খোলা হয়েছে।",
+                    "${choice.label} में \"$query\" खोला गया।",
+                    "Opened \"$query\" in ${choice.label}."
+                )
+            )
         } catch (e: Exception) {
-            DeviceActionResult(false, e.localizedMessage ?: "Music player nahi khul paaya.")
+            DeviceActionResult(
+                false,
+                e.localizedMessage ?: msg(
+                    "মিউজিক অ্যাপ খোলা যায়নি।",
+                    "म्यूज़िक ऐप नहीं खुल सका।",
+                    "Could not open music app."
+                )
+            )
         }
     }
 
     fun listInstalledApps(query: String = ""): DeviceActionResult {
         val apps = queryLauncherApps()
         if (apps.isEmpty()) {
-            return DeviceActionResult(false, "Installed apps list nahi mil paayi.")
+            return DeviceActionResult(
+                false,
+                msg(
+                    "ইনস্টল করা অ্যাপের তালিকা পাওয়া যায়নি।",
+                    "इंस्टॉल किए गए ऐप्स की सूची नहीं मिली।",
+                    "Could not load installed apps."
+                )
+            )
         }
         val clean = query.trim().lowercase()
         val filtered = if (clean.isBlank()) apps else apps.filter { (label, pkg) ->
@@ -217,9 +360,23 @@ class PhoneController(context: Context) {
         }
         val shown = filtered.take(35).joinToString(", ") { it.first }
         return if (shown.isBlank()) {
-            DeviceActionResult(false, "\"$query\" naam ka koi app phone me nahi mila.")
+            DeviceActionResult(
+                false,
+                msg(
+                    "\"$query\" নামে কোনো অ্যাপ পাওয়া যায়নি।",
+                    "\"$query\" नाम का कोई ऐप नहीं मिला।",
+                    "No app named \"$query\" was found."
+                )
+            )
         } else {
-            DeviceActionResult(true, "Installed apps (${filtered.size}): $shown")
+            DeviceActionResult(
+                true,
+                msg(
+                    "ইনস্টল করা অ্যাপ (${filtered.size}): $shown",
+                    "इंस्टॉल किए गए ऐप्स (${filtered.size}): $shown",
+                    "Installed apps (${filtered.size}): $shown"
+                )
+            )
         }
     }
 
@@ -251,8 +408,10 @@ class PhoneController(context: Context) {
         val normalizedKey = key
             .replace("app", "")
             .replace("open", "")
-            .replace("kholo", "")
-            .replace("chalu karo", "")
+            .replace("খোলো", "")
+            .replace("চালু করো", "")
+            .replace("खोलो", "")
+            .replace("चलाओ", "")
             .trim()
             .ifBlank { key }
 
@@ -277,7 +436,10 @@ class PhoneController(context: Context) {
             if (direct != null) {
                 direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 appContext.startActivity(direct)
-                return DeviceActionResult(true, "$rawQuery khol diya.")
+                return DeviceActionResult(
+                    true,
+                    msg("$rawQuery খোলা হয়েছে।", "$rawQuery खोला गया।", "Opened $rawQuery.")
+                )
             }
         }
 
@@ -305,7 +467,10 @@ class PhoneController(context: Context) {
             if (launchIntent != null) {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 appContext.startActivity(launchIntent)
-                return DeviceActionResult(true, "$label khol diya.")
+                return DeviceActionResult(
+                    true,
+                    msg("$label খোলা হয়েছে।", "$label खोला गया।", "Opened $label.")
+                )
             }
         }
         return null
@@ -331,21 +496,30 @@ class PhoneController(context: Context) {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     appContext.startActivity(intent)
-                    DeviceActionResult(true, "Maps khol diya.")
+                    DeviceActionResult(
+                        true,
+                        msg("ম্যাপস খোলা হয়েছে।", "मैप्स खोला गया।", "Opened Maps.")
+                    )
                 }
                 "camera" in key -> {
                     val intent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     appContext.startActivity(intent)
-                    DeviceActionResult(true, "Camera khol diya.")
+                    DeviceActionResult(
+                        true,
+                        msg("ক্যামেরা খোলা হয়েছে।", "कैमरा खोला गया।", "Opened Camera.")
+                    )
                 }
                 "clock" in key || "alarm" in key -> {
                     val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     appContext.startActivity(intent)
-                    DeviceActionResult(true, "Clock & Alarms khol diya.")
+                    DeviceActionResult(
+                        true,
+                        msg("ঘড়ি ও অ্যালার্ম খোলা হয়েছে।", "घड़ी और अलार्म खोला गया।", "Opened Clock & Alarms.")
+                    )
                 }
                 "setting" in key -> openSystemPanel("settings")
                 key.startsWith("http://") || key.startsWith("https://") -> {
@@ -353,18 +527,31 @@ class PhoneController(context: Context) {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     appContext.startActivity(intent)
-                    DeviceActionResult(true, "Link khol diya.")
+                    DeviceActionResult(
+                        true,
+                        msg("লিঙ্ক খোলা হয়েছে।", "लिंक खोला गया।", "Opened link.")
+                    )
                 }
                 else -> {
                     val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(raw)}")).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     appContext.startActivity(intent)
-                    DeviceActionResult(true, "Search khol diya: $raw")
+                    DeviceActionResult(
+                        true,
+                        msg("অনুসন্ধান খোলা হয়েছে: $raw", "खोज खोली गई: $raw", "Opened search: $raw")
+                    )
                 }
             }
         } catch (e: Exception) {
-            DeviceActionResult(false, e.localizedMessage ?: "$target open nahi ho paaya.")
+            DeviceActionResult(
+                false,
+                e.localizedMessage ?: msg(
+                    "$target খোলা যায়নি।",
+                    "$target नहीं खुल सका।",
+                    "Could not open $target."
+                )
+            )
         }
     }
 
@@ -374,13 +561,19 @@ class PhoneController(context: Context) {
         return if (launchIntent != null) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             appContext.startActivity(launchIntent)
-            DeviceActionResult(true, "$label khol diya.")
+            DeviceActionResult(
+                true,
+                msg("$label খোলা হয়েছে।", "$label खोला गया।", "Opened $label.")
+            )
         } else {
             val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             appContext.startActivity(webIntent)
-            DeviceActionResult(true, "$label web pe khol diya.")
+            DeviceActionResult(
+                true,
+                msg("$label ওয়েবে খোলা হয়েছে।", "$label वेब पर खोला गया।", "Opened $label on web.")
+            )
         }
     }
 
@@ -397,21 +590,54 @@ class PhoneController(context: Context) {
             }
             val intent = Intent(action).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             appContext.startActivity(intent)
-            DeviceActionResult(true, "$panel settings panel khol diya.")
+            DeviceActionResult(
+                true,
+                msg(
+                    "$panel সেটিংস প্যানেল খোলা হয়েছে।",
+                    "$panel सेटिंग्स पैनल खोला गया।",
+                    "Opened $panel settings panel."
+                )
+            )
         } catch (e: Exception) {
             val fallback = Intent(Settings.ACTION_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             runCatching { appContext.startActivity(fallback) }
-            DeviceActionResult(true, "Device Settings khol diya.")
+            DeviceActionResult(
+                true,
+                msg(
+                    "ডিভাইস সেটিংস খোলা হয়েছে।",
+                    "डिवाइस सेटिंग्स खोली गईं।",
+                    "Opened device settings."
+                )
+            )
         }
     }
 
+    private fun notificationAccessMissingMsg(): String = msg(
+        "নোটিফিকেশন অ্যাক্সেস এখনো চালু নয়। সেটিংস থেকে অনুমতি দিন।",
+        "नोटिफिकेशन एक्सेस अभी चालू नहीं है। सेटिंग्स से अनुमति दें।",
+        "Notification access is not enabled yet. Please enable it in Settings."
+    )
+
+    private fun accessibilityMissingMsg(): String = msg(
+        "অ্যাক্সেসিবিলিটি সেবা এখনো চালু নয়। সেটিংস থেকে চালু করুন।",
+        "एक्सेसिबिलिटी सेवा अभी चालू नहीं है। सेटिंग्स से चालू करें।",
+        "Accessibility service is not enabled yet. Please enable it in Settings."
+    )
+
     fun readRecentNotifications(filterApp: String = ""): DeviceActionResult {
         if (!MayaNotificationListenerService.isEnabled(appContext)) {
-            return DeviceActionResult(false, "Notification access abhi on nahi hai. Settings -> Permissions me 'Notification access' on karein.")
+            return DeviceActionResult(false, notificationAccessMissingMsg())
         }
         val items = MayaNotificationListenerService.getRecent(filterApp, limit = 6)
         if (items.isEmpty()) {
-            return DeviceActionResult(true, "Abhi koi naya notification nahi mila.")
+            return DeviceActionResult(
+                true,
+                msg(
+                    "এখন নতুন কোনো নোটিফিকেশন নেই।",
+                    "अभी कोई नया नोटिफिकेशन नहीं है।",
+                    "No recent notifications found."
+                )
+            )
         }
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
         val summary = items.joinToString("; ") { item ->
@@ -423,10 +649,17 @@ class PhoneController(context: Context) {
 
     fun readActiveScreen(): DeviceActionResult {
         val service = MayaAccessibilityService.getInstance()
-            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+            ?: return DeviceActionResult(false, accessibilityMissingMsg())
         val text = service.readVisibleText()
         return if (text.isBlank()) {
-            DeviceActionResult(false, "Current screen par koi readable text nahi mila.")
+            DeviceActionResult(
+                false,
+                msg(
+                    "বর্তমান পর্দায় পড়ার মতো কোনো লেখা পাওয়া যায়নি।",
+                    "वर्तमान स्क्रीन पर पढ़ने योग्य कोई पाठ नहीं मिला।",
+                    "No readable text found on current screen."
+                )
+            )
         } else {
             DeviceActionResult(true, text)
         }
@@ -434,53 +667,165 @@ class PhoneController(context: Context) {
 
     fun captureScreenForVision(): Pair<DeviceActionResult, ByteArray?> {
         val service = MayaAccessibilityService.getInstance()
-            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.") to null
+            ?: return DeviceActionResult(false, accessibilityMissingMsg()) to null
         val jpeg = service.captureScreenJpegBlocking()
         val text = service.readVisibleText()
-        val msg = buildString {
-            if (jpeg != null) append("Screen screenshot captured (${jpeg.size / 1024} KB). ")
-            if (text.isNotBlank()) append("Screen elements: $text")
-            if (jpeg == null && text.isBlank()) append("Screen capture unavailable.")
+        val msgText = buildString {
+            if (jpeg != null) {
+                append(
+                    msg(
+                        "পর্দার দৃশ্য নেওয়া হয়েছে (${jpeg.size / 1024} KB)। ",
+                        "स्क्रीन दृश्य कैप्चर किया गया (${jpeg.size / 1024} KB)। ",
+                        "Screen screenshot captured (${jpeg.size / 1024} KB). "
+                    )
+                )
+            }
+            if (text.isNotBlank()) {
+                append(
+                    msg(
+                        "পর্দার উপাদান: $text",
+                        "स्क्रीन के तत्व: $text",
+                        "Screen elements: $text"
+                    )
+                )
+            }
+            if (jpeg == null && text.isBlank()) {
+                append(
+                    msg(
+                        "পর্দার দৃশ্য পাওয়া যায়নি।",
+                        "स्क्रीन कैप्चर उपलब्ध नहीं है।",
+                        "Screen capture unavailable."
+                    )
+                )
+            }
         }.trim()
-        return DeviceActionResult(jpeg != null || text.isNotBlank(), msg) to jpeg
+        return DeviceActionResult(jpeg != null || text.isNotBlank(), msgText) to jpeg
     }
 
     fun tapOnScreen(label: String): DeviceActionResult {
         val service = MayaAccessibilityService.getInstance()
-            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+            ?: return DeviceActionResult(false, accessibilityMissingMsg())
         val ok = service.tapByText(label)
         return if (ok) {
-            DeviceActionResult(true, "\"$label\" par tap kar diya.")
+            DeviceActionResult(
+                true,
+                msg("\"$label\"-এ ট্যাপ করা হয়েছে।", "\"$label\" पर टैप किया गया।", "Tapped \"$label\".")
+            )
         } else {
-            DeviceActionResult(false, "Screen par \"$label\" button nahi mila.")
+            DeviceActionResult(
+                false,
+                msg(
+                    "পর্দায় \"$label\" লেখাটি পাওয়া যায়নি। পর্দার দৃশ্য বা @x,y অবস্থান দেখে tap_at ব্যবহার করুন।",
+                    "स्क्रीन पर \"$label\" नहीं मिला। दृश्य या @x,y निर्देशांक देखकर tap_at उपयोग करें।",
+                    "Could not find \"$label\" by text. Inspect @x,y positions from see_screen/read_screen and use tap_at(x, y)."
+                )
+            )
+        }
+    }
+
+    fun tapAtCoordinates(normX: Int, normY: Int): DeviceActionResult {
+        val service = MayaAccessibilityService.getInstance()
+            ?: return DeviceActionResult(false, accessibilityMissingMsg())
+        val ok = service.tapAtNormalized(normX, normY)
+        return if (ok) {
+            DeviceActionResult(
+                true,
+                msg(
+                    "পর্দার ($normX, $normY) স্থানে ট্যাপ করা হয়েছে।",
+                    "स्क्रीन पर ($normX, $normY) पर टैप किया गया।",
+                    "Tapped screen at ($normX, $normY)."
+                )
+            )
+        } else {
+            DeviceActionResult(
+                false,
+                msg(
+                    "($normX, $normY) স্থানে ট্যাপ করা যায়নি।",
+                    "($normX, $normY) पर टैप नहीं हो सका।",
+                    "Could not tap at ($normX, $normY)."
+                )
+            )
+        }
+    }
+
+    fun longPressAtCoordinates(normX: Int, normY: Int): DeviceActionResult {
+        val service = MayaAccessibilityService.getInstance()
+            ?: return DeviceActionResult(false, accessibilityMissingMsg())
+        val ok = service.longPressAtNormalized(normX, normY)
+        return if (ok) {
+            DeviceActionResult(
+                true,
+                msg(
+                    "পর্দার ($normX, $normY) স্থানে চেপে ধরা হয়েছে।",
+                    "स्क्रीन पर ($normX, $normY) पर लॉन्ग प्रेस किया गया।",
+                    "Long-pressed screen at ($normX, $normY)."
+                )
+            )
+        } else {
+            DeviceActionResult(
+                false,
+                msg(
+                    "($normX, $normY) স্থানে চেপে ধরা যায়নি।",
+                    "($normX, $normY) पर लॉन्ग प्रेस नहीं हो सका।",
+                    "Could not long-press at ($normX, $normY)."
+                )
+            )
         }
     }
 
     fun longPressOnScreen(label: String): DeviceActionResult {
         val service = MayaAccessibilityService.getInstance()
-            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+            ?: return DeviceActionResult(false, accessibilityMissingMsg())
         val ok = service.longPressByText(label)
         return if (ok) {
-            DeviceActionResult(true, "\"$label\" par long press kar diya.")
+            DeviceActionResult(
+                true,
+                msg(
+                    "\"$label\"-এ চেপে ধরা হয়েছে।",
+                    "\"$label\" पर लॉन्ग प्रेस किया गया।",
+                    "Long-pressed \"$label\"."
+                )
+            )
         } else {
-            DeviceActionResult(false, "Screen par \"$label\" element nahi mila.")
+            DeviceActionResult(
+                false,
+                msg(
+                    "পর্দায় \"$label\" উপাদানটি পাওয়া যায়নি।",
+                    "स्क्रीन पर \"$label\" तत्व नहीं मिला।",
+                    "Could not find \"$label\" element on screen."
+                )
+            )
         }
     }
 
     fun typeOnScreen(text: String, targetFieldHint: String = "", submit: Boolean = false): DeviceActionResult {
         val service = MayaAccessibilityService.getInstance()
-            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+            ?: return DeviceActionResult(false, accessibilityMissingMsg())
         val ok = service.typeText(text, targetFieldHint, submit)
         return if (ok) {
-            DeviceActionResult(true, "Screen par type kar diya: ${text.take(40)}")
+            DeviceActionResult(
+                true,
+                msg(
+                    "পর্দায় লেখা হয়েছে: ${text.take(40)}",
+                    "स्क्रीन पर लिखा गया: ${text.take(40)}",
+                    "Typed on screen: ${text.take(40)}"
+                )
+            )
         } else {
-            DeviceActionResult(false, "Screen par koi editable input box nahi mila.")
+            DeviceActionResult(
+                false,
+                msg(
+                    "পর্দায় লেখার মতো কোনো ঘর পাওয়া যায়নি।",
+                    "स्क्रीन पर लिखने के लिए कोई इनपुट बॉक्स नहीं मिला।",
+                    "No editable input box found on screen."
+                )
+            )
         }
     }
 
     fun performSystemNavigation(action: String): DeviceActionResult {
         val service = MayaAccessibilityService.getInstance()
-            ?: return DeviceActionResult(false, "Accessibility service on nahi hai. Settings -> Permissions me 'Accessibility service' on karein.")
+            ?: return DeviceActionResult(false, accessibilityMissingMsg())
         val clean = action.trim().lowercase()
         val ok = when {
             "scroll down" in clean || "scroll forward" in clean || "swipe down" in clean -> service.swipeDirection("down") || service.scrollScreen(forward = true)
@@ -490,9 +835,23 @@ class PhoneController(context: Context) {
             else -> service.performGlobalNavigation(clean)
         }
         return if (ok) {
-            DeviceActionResult(true, "System action \"$action\" execute ho gaya.")
+            DeviceActionResult(
+                true,
+                msg(
+                    "সিস্টেম কাজ \"$action\" সম্পন্ন হয়েছে।",
+                    "सिस्टम कार्य \"$action\" पूरा हुआ।",
+                    "System action \"$action\" executed."
+                )
+            )
         } else {
-            DeviceActionResult(false, "System action \"$action\" nahi ho paaya.")
+            DeviceActionResult(
+                false,
+                msg(
+                    "সিস্টেম কাজ \"$action\" করা যায়নি।",
+                    "सिस्टम कार्य \"$action\" नहीं हो सका।",
+                    "Could not execute system action \"$action\"."
+                )
+            )
         }
     }
 
@@ -501,19 +860,48 @@ class PhoneController(context: Context) {
         val hasFine = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val hasCoarse = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (!hasFine && !hasCoarse) {
-            return DeviceActionResult(false, "Location permission allow nahi hai.")
+            return DeviceActionResult(
+                false,
+                msg(
+                    "লোকেশন অনুমতি দেওয়া নেই।",
+                    "लोकेशन की अनुमति नहीं दी गई है।",
+                    "Location permission is not granted."
+                )
+            )
         }
         return runCatching {
             val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as LocationManager
             val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
             val loc = providers.firstNotNullOfOrNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
             if (loc != null) {
-                DeviceActionResult(true, "Coordinates: %.4f, %.4f".format(loc.latitude, loc.longitude))
+                val coords = "%.4f, %.4f".format(loc.latitude, loc.longitude)
+                DeviceActionResult(
+                    true,
+                    msg(
+                        "অবস্থান: $coords",
+                        "स्थान निर्देशांक: $coords",
+                        "Coordinates: $coords"
+                    )
+                )
             } else {
-                DeviceActionResult(false, "Location fix abhi available nahi hai.")
+                DeviceActionResult(
+                    false,
+                    msg(
+                        "এখন অবস্থান পাওয়া যাচ্ছে না।",
+                        "अभी स्थान उपलब्ध नहीं है।",
+                        "Location fix is currently unavailable."
+                    )
+                )
             }
         }.getOrElse {
-            DeviceActionResult(false, it.localizedMessage ?: "Location read nahi ho paayi.")
+            DeviceActionResult(
+                false,
+                it.localizedMessage ?: msg(
+                    "অবস্থান পড়া যায়নি।",
+                    "स्थान पढ़ा नहीं जा सका।",
+                    "Could not read location."
+                )
+            )
         }
     }
 }

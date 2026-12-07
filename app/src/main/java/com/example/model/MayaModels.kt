@@ -25,25 +25,25 @@ enum class CompanionLevel(
     FRIENDLY(
         id = "friendly",
         title = "Friendly",
-        summary = "Ek pyaari, kareebi dost. Romance nahi — par adult sawaalon ka seedha jawab deti hai, jaise ek dost deta hai.",
+        summary = "Warm, caring close friend with direct, judgment-free answers.",
         requiresAgeGate = false
     ),
     ROMANTIC(
         id = "romantic",
         title = "Romantic",
-        summary = "Pyaar ke naam, flirting, nakhre, jalan — dusri ladkiyon se bhi aur dusre AIs se bhi — aur wo apni marzi bhi batati hai. Free — koi age check nahi.",
+        summary = "Affectionate partner with playful flirting, sweet jealousy, and warmth.",
         requiresAgeGate = false
     ),
     INTENSE_18_PLUS(
         id = "intense_18_plus",
         title = "Intense (18+)",
-        summary = "Romantic ka sab kuch, upar se asli garmi, khul ke boli hui. Free in our app — sirf tumhari 18+ age aur do confirmation chahiye.",
+        summary = "Deep intimacy and passionate closeness. Requires 18+ age confirmation.",
         requiresAgeGate = true
     ),
     CUSTOM(
         id = "custom",
         title = "Custom",
-        summary = "Apne hisaab se naam, rishta aur poora behaviour likho — Maya bilkul waisi hi baat aur react karegi.",
+        summary = "Define your own name, relationship, and custom behavior instructions.",
         requiresAgeGate = false
     );
 
@@ -64,15 +64,17 @@ enum class VoiceEngineMode(val id: String, val label: String, val description: S
 }
 
 enum class AppLanguage(val id: String, val label: String, val localeTag: String) {
-    BANGLA("bangla", "Bangla (বাংলা)", "bn-BD"),
-    BANGLISH("banglish", "Banglish (Bangla + English)", "bn-BD"),
-    HINGLISH("hinglish", "Hinglish (Hindi + English)", "hi-IN"),
-    HINDI("hindi", "Hindi (हिन्दी)", "hi-IN"),
+    BANGLA("bangla", "বাংলা (Bangla)", "bn-BD"),
+    HINDI("hindi", "हिन्दी (Hindi)", "hi-IN"),
     ENGLISH("english", "English", "en-US");
 
     companion object {
-        fun fromId(id: String): AppLanguage =
-            entries.firstOrNull { it.id == id } ?: BANGLA
+        fun fromId(id: String): AppLanguage = when (id.lowercase()) {
+            "bangla", "banglish" -> BANGLA
+            "hindi", "hinglish" -> HINDI
+            "english" -> ENGLISH
+            else -> BANGLA
+        }
     }
 }
 
@@ -151,19 +153,19 @@ data class VoiceProfile(
 
 object VoiceCatalog {
     val allVoices: List<VoiceProfile> = listOf(
-        VoiceProfile("Aoede", "Halki-phulki", "Aoede", AssistantPersona.MAYA, 1.12f, 1.04f),
-        VoiceProfile("Kore", "Damdaar", "Kore", AssistantPersona.VENOM, 0.85f, 0.98f),
-        VoiceProfile("Leda", "Jawaan", "Leda", AssistantPersona.MAYA, 1.16f, 1.08f),
-        VoiceProfile("Zephyr", "Chamakdaar", "Zephyr", AssistantPersona.FRIDAY, 1.06f, 1.05f),
-        VoiceProfile("Laomedeia", "Josheeli", "Laomedeia", AssistantPersona.MAYA, 1.10f, 1.12f),
-        VoiceProfile("Despina", "Mulaayam", "Despina", AssistantPersona.MAYA, 1.04f, 0.94f),
-        VoiceProfile("Erinome", "Saaf", "Erinome", AssistantPersona.FRIDAY, 1.00f, 1.00f),
-        VoiceProfile("Callirrhoe", "Befikar", "Callirrhoe", AssistantPersona.VENOM, 0.96f, 1.06f),
-        VoiceProfile("Autonoe", "Chamakdaar", "Autonoe", AssistantPersona.MAYA, 1.08f, 1.02f),
+        VoiceProfile("Aoede", "Light & airy", "Aoede", AssistantPersona.MAYA, 1.12f, 1.04f),
+        VoiceProfile("Kore", "Bold & deep", "Kore", AssistantPersona.VENOM, 0.85f, 0.98f),
+        VoiceProfile("Leda", "Youthful", "Leda", AssistantPersona.MAYA, 1.16f, 1.08f),
+        VoiceProfile("Zephyr", "Bright", "Zephyr", AssistantPersona.FRIDAY, 1.06f, 1.05f),
+        VoiceProfile("Laomedeia", "Lively", "Laomedeia", AssistantPersona.MAYA, 1.10f, 1.12f),
+        VoiceProfile("Despina", "Soft", "Despina", AssistantPersona.MAYA, 1.04f, 0.94f),
+        VoiceProfile("Erinome", "Clear", "Erinome", AssistantPersona.FRIDAY, 1.00f, 1.00f),
+        VoiceProfile("Callirrhoe", "Carefree", "Callirrhoe", AssistantPersona.VENOM, 0.96f, 1.06f),
+        VoiceProfile("Autonoe", "Vibrant", "Autonoe", AssistantPersona.MAYA, 1.08f, 1.02f),
         VoiceProfile("Gacrux", "Mature", "Gacrux", AssistantPersona.JARVIS, 0.88f, 0.96f),
-        VoiceProfile("Pulcherrima", "Bebaak", "Pulcherrima", AssistantPersona.VENOM, 0.92f, 1.08f),
-        VoiceProfile("Sulafat", "Garmjoshi bhari", "Sulafat", AssistantPersona.MAYA, 1.02f, 0.98f),
-        VoiceProfile("Vindemiatrix", "Komal", "Vindemiatrix", AssistantPersona.JARVIS, 0.94f, 0.92f)
+        VoiceProfile("Pulcherrima", "Candid", "Pulcherrima", AssistantPersona.VENOM, 0.92f, 1.08f),
+        VoiceProfile("Sulafat", "Warm", "Sulafat", AssistantPersona.MAYA, 1.02f, 0.98f),
+        VoiceProfile("Vindemiatrix", "Gentle", "Vindemiatrix", AssistantPersona.JARVIS, 0.94f, 0.92f)
     )
 
     fun byId(id: String): VoiceProfile =
@@ -183,15 +185,15 @@ object BuiltInTasks {
     val defaultTasks = listOf(
         LearnedTask(
             id = "ask_gemini",
-            title = "gemini se poochho",
-            stepsText = "8 steps • sawaal • built-in",
+            title = "Ask Gemini",
+            stepsText = "8 steps • Q&A • built-in",
             tag = "Q&A",
             promptTemplate = "Help me answer a detailed question clearly and step by step: "
         ),
         LearnedTask(
             id = "ask_chatgpt",
-            title = "chatgpt se poochho",
-            stepsText = "8 steps • sawaal • built-in",
+            title = "Second Opinion Q&A",
+            stepsText = "8 steps • Q&A • built-in",
             tag = "Compare",
             promptTemplate = "Give me a structured second-opinion breakdown on: "
         ),
@@ -261,7 +263,7 @@ object BuiltInPlaybooks {
 }
 
 data class UserSettings(
-    val userName: String = "dost",
+    val userName: String = "Friend",
     val userGender: UserGender = UserGender.LADKA,
     val phoneNumber: String = "",
     val musicApp: MusicAppChoice = MusicAppChoice.YT_MUSIC,
@@ -290,6 +292,75 @@ data class UserSettings(
 data class WeatherSummary(
     val city: String = "Dhaka",
     val temperatureC: String = "—",
-    val condition: String = "Data nahi",
+    val condition: String = "No data",
     val isLoading: Boolean = false
 )
+
+enum class VoiceGenderTag(val id: String) {
+    FEMALE("female"),
+    MALE("male");
+
+    companion object {
+        fun fromId(id: String): VoiceGenderTag =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: FEMALE
+    }
+}
+
+data class StudioVoiceOption(
+    val id: String,
+    val displayName: String,
+    val gender: VoiceGenderTag,
+    val styleHint: String,
+    val isCustom: Boolean = false
+)
+
+object StudioVoiceCatalog {
+    val prebuiltVoices: List<StudioVoiceOption> = listOf(
+        // Female human-like voices
+        StudioVoiceOption("Aoede", "Aoede", VoiceGenderTag.FEMALE, "Warm & natural"),
+        StudioVoiceOption("Leda", "Leda", VoiceGenderTag.FEMALE, "Youthful & soft"),
+        StudioVoiceOption("Zephyr", "Zephyr", VoiceGenderTag.FEMALE, "Bright & clear"),
+        StudioVoiceOption("Kore", "Kore", VoiceGenderTag.FEMALE, "Firm & expressive"),
+        StudioVoiceOption("Despina", "Despina", VoiceGenderTag.FEMALE, "Gentle & calm"),
+        StudioVoiceOption("Sulafat", "Sulafat", VoiceGenderTag.FEMALE, "Friendly & warm"),
+        StudioVoiceOption("Autonoe", "Autonoe", VoiceGenderTag.FEMALE, "Vibrant & lively"),
+        // Male human-like voices
+        StudioVoiceOption("Charon", "Charon", VoiceGenderTag.MALE, "Deep & clear"),
+        StudioVoiceOption("Puck", "Puck", VoiceGenderTag.MALE, "Upbeat & friendly"),
+        StudioVoiceOption("Fenrir", "Fenrir", VoiceGenderTag.MALE, "Bold & dramatic"),
+        StudioVoiceOption("Orus", "Orus", VoiceGenderTag.MALE, "Firm & grounded"),
+        StudioVoiceOption("Gacrux", "Gacrux", VoiceGenderTag.MALE, "Mature & calm"),
+        StudioVoiceOption("Vindemiatrix", "Vindemiatrix", VoiceGenderTag.MALE, "Gentle narrator")
+    )
+}
+
+data class CustomVoiceRecord(
+    val id: String,
+    val displayName: String,
+    val gender: VoiceGenderTag,
+    val languageCode: String,
+    val geminiVoiceId: String,
+    val sourceType: String, // "replicated" or "prompted"
+    val createdAtMs: Long = System.currentTimeMillis()
+)
+
+enum class DialogueSpeakerRole(val id: String) {
+    BOY("boy"),
+    GIRL("girl")
+}
+
+data class DialogueTurn(
+    val id: String,
+    val role: DialogueSpeakerRole,
+    val text: String
+)
+
+enum class VoiceEmotionPreset(val id: String, val promptDirective: String) {
+    NATURAL("natural", "natural human conversational pacing and warmth"),
+    WARM_HAPPY("warm_happy", "cheerful, smiling, warm, friendly tone"),
+    EMOTIONAL("emotional", "deeply emotional, heartfelt, expressive human delivery"),
+    STORYTELLER("storyteller", "captivating narrator pacing with natural pauses"),
+    DRAMATIC("dramatic", "cinematic, bold, dramatic vocal emphasis"),
+    WHISPER("whisper", "soft, intimate, calm hushed voice")
+}
+

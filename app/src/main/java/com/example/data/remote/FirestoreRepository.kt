@@ -149,7 +149,7 @@ class FirestoreRepository(
             val userRef = db.collection("users").document(uid)
             val existingProfile = userRef.get().await()
             if (!existingProfile.exists()) {
-                val safeName = displayName?.trim()?.take(50).orEmpty().ifBlank { "dost" }
+                val safeName = displayName?.trim()?.take(50).orEmpty().ifBlank { "Friend" }
                 val profilePayload = mapOf(
                     "userId" to uid,
                     "userName" to safeName,
@@ -174,19 +174,19 @@ class FirestoreRepository(
 
                 val rulesColl = userRef.collection("rules")
                 if (rulesColl.limit(1).get().await().isEmpty) {
-                    addRule(uid, "Passwords, OTP, PIN aur card numbers kabhi save nahi karna.")
-                    addRule(uid, "Hamesha respectful aur natural tone me baat karna.")
+                    addRule(uid, "পাসওয়ার্ড, OTP, PIN বা কার্ড নম্বর কখনো সংরক্ষণ করবে না।")
+                    addRule(uid, "সবসময় আন্তরিক, স্বাভাবিক ও সম্মানজনক ভাষায় কথা বলবে।")
                 }
 
                 val journalColl = userRef.collection("journals")
                 if (journalColl.limit(1).get().await().isEmpty) {
                     addJournalEntry(
                         userId = uid,
-                        title = "First Note",
-                        content = "Aaj Maya ke saath shuruat ki — live Gemini AI & Cloud Sync bilkul free aur unlocked hai.",
-                        moodLabel = "Pyaar bhari",
+                        title = "প্রথম নোট",
+                        content = "আজ মায়ার সাথে যাত্রা শুরু হলো — লাইভ Gemini AI ও ক্লাউড সিঙ্ক সম্পূর্ণ ফ্রি এবং আনলকড।",
+                        moodLabel = "আনন্দিত",
                         moodEmoji = "💖",
-                        moodSubtext = "Sab badhiya"
+                        moodSubtext = "সব দারুণ"
                     )
                 }
 
@@ -194,8 +194,8 @@ class FirestoreRepository(
                 if (notifColl.limit(1).get().await().isEmpty) {
                     addNotification(
                         userId = uid,
-                        title = "Maya Live Gemini & Cloud Ready",
-                        message = "Sabhi personas (Maya, Friday, Venom, Jarvis), 13 Gemini voices aur cloud sync bina kisi limit ke active hain."
+                        title = "মায়া লাইভ Gemini ও ক্লাউড প্রস্তুত",
+                        message = "সব পার্সোনা (Maya, Friday, Venom, Jarvis), ১৩টি Gemini কণ্ঠস্বর ও ক্লাউড সিঙ্ক সম্পূর্ণ সক্রিয় আছে।"
                     )
                 }
             }

@@ -73,11 +73,54 @@ import androidx.core.content.ContextCompat
 import com.example.data.connectors.GitHubRepoSummary
 import com.example.data.remote.SkillDoc
 import com.example.model.BuiltInPlaybooks
+import com.example.model.SkillPlaybook
 import com.example.model.SubAgentRole
 import com.example.model.UserSettings
 import com.example.ui.components.FrostedCard
+import com.example.ui.i18n.LocalMayaStrings
+import com.example.ui.i18n.MayaStrings
 import com.example.ui.theme.LocalMayaColors
 import com.example.viewmodel.ToolUiState
+
+private fun localizedPlaybook(playbook: SkillPlaybook, strings: MayaStrings): Triple<String, String, String> {
+    val isBn = strings.navHome == "হোম"
+    val isHi = strings.navHome == "होम"
+    return when (playbook.id) {
+        "morning_briefing" -> when {
+            isBn -> Triple("সকালের ব্রিফিং", "দৈনন্দিন", "আবহাওয়া সারাংশ, দিনের ৩টি মূল কাজ ও রিমাইন্ডার।")
+            isHi -> Triple("सुबह की ब्रीफिंग", "दैनिक", "मौसम सारांश, दिन के ३ मुख्य काम और रिमाइंडर।")
+            else -> Triple(playbook.title, playbook.category, playbook.description)
+        }
+        "smart_email_writer" -> when {
+            isBn -> Triple("স্মার্ট ইমেইল লেখক", "যোগাযোগ", "বিষয় ও মূল কথা সহ সুন্দর ইমেইল লিখে দেয়।")
+            isHi -> Triple("स्मार्ट ईमेल लेखक", "संचार", "विषय और मुख्य संदेश के साथ साफ़ ईमेल लिखता है।")
+            else -> Triple(playbook.title, playbook.category, playbook.description)
+        }
+        "code_bug_hunter" -> when {
+            isBn -> Triple("কোড ও বাগ পর্যালোচনা", "কোডিং", "কোডের ভুল খুঁজে ঠিক করে ও পরিচ্ছন্ন সমাধান দেয়।")
+            isHi -> Triple("कोड और बग समीक्षा", "कोडिंग", "कोड की समस्या ढूँढकर साफ़ समाधान देता है।")
+            else -> Triple(playbook.title, playbook.category, playbook.description)
+        }
+        "exam_flashcards" -> when {
+            isBn -> Triple("পরীক্ষার ফ্ল্যাশকার্ড", "পড়াশোনা", "যেকোনো অধ্যায় বা বিষয় থেকে ৫টি দ্রুত প্রশ্নোত্তর।")
+            isHi -> Triple("परीक्षा फ्लैशकार्ड", "पढ़ाई", "किसी भी विषय से ५ त्वरित प्रश्नोत्तर तैयार करता है।")
+            else -> Triple(playbook.title, playbook.category, playbook.description)
+        }
+        else -> Triple(playbook.title, playbook.category, playbook.description)
+    }
+}
+
+private fun localizedPanelLabel(panelId: String, strings: MayaStrings): String {
+    val isBn = strings.navHome == "হোম"
+    val isHi = strings.navHome == "होम"
+    return when (panelId) {
+        "internet" -> when { isBn -> "ইন্টারনেট"; isHi -> "इंटरनेट"; else -> "Internet" }
+        "volume" -> when { isBn -> "ভলিউম"; isHi -> "आवाज़"; else -> "Volume" }
+        "bluetooth" -> when { isBn -> "ব্লুটুথ"; isHi -> "ब्लूटूथ"; else -> "Bluetooth" }
+        "display" -> when { isBn -> "ডিসপ্লে"; isHi -> "डिस्प्ले"; else -> "Display" }
+        else -> panelId
+    }
+}
 
 @Composable
 fun SkillsScreen(
@@ -88,6 +131,7 @@ fun SkillsScreen(
     onDeleteCustomSkill: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var topicInput by remember { mutableStateOf("") }
     var showCreateDialog by remember { mutableStateOf(false) }
 
@@ -108,9 +152,9 @@ fun SkillsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Skills & Playbooks", style = MaterialTheme.typography.titleMedium)
+                            Text(strings.skillsTitle, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Installed playbooks aur apne custom cloud skills chalao",
+                                text = strings.skillsBuiltInHeader,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -121,26 +165,26 @@ fun SkillsScreen(
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("New")
+                            Text(strings.skillsAddButton)
                         }
                     }
 
                     OutlinedTextField(
                         value = topicInput,
                         onValueChange = { topicInput = it },
-                        label = { Text("Topic / input for skill (optional)") },
-                        placeholder = { Text("jaise Kotlin coroutines, leave email, math...") },
+                        label = { Text(strings.runTaskTopicLabel) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
 
             if (toolOutputState !is ToolUiState.Idle) {
-                ToolResultOutputCard(state = toolOutputState, title = "Skill Output")
+                ToolResultOutputCard(state = toolOutputState, title = strings.skillsTitle)
             }
 
-            Text("BUILT-IN PLAYBOOKS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(strings.skillsBuiltInHeader, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             BuiltInPlaybooks.defaults.forEach { playbook ->
+                val (pTitle, pCat, pDesc) = localizedPlaybook(playbook, strings)
                 FrostedCard(cornerRadius = 18.dp) {
                     Row(
                         modifier = Modifier
@@ -149,28 +193,28 @@ fun SkillsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(playbook.title, style = MaterialTheme.typography.titleSmall)
+                            Text(pTitle, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "${playbook.category} • ${playbook.description}",
+                                text = "$pCat • $pDesc",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         IconButton(
-                            onClick = { onRunPlaybook(playbook.title, playbook.promptTemplate, topicInput) },
+                            onClick = { onRunPlaybook(pTitle, playbook.promptTemplate, topicInput) },
                             modifier = Modifier.minimumInteractiveComponentSize()
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Run ${playbook.title}", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.PlayArrow, contentDescription = strings.skillsRunButton, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
             }
 
-            Text("MY CLOUD SKILLS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(strings.skillsMyCloudHeader, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             if (customSkills.isEmpty()) {
                 FrostedCard(cornerRadius = 18.dp) {
                     Text(
-                        text = "Abhi koi custom skill nahi banaya. Upar 'New' dabakar apna custom playbook save karo.",
+                        text = strings.skillsEmptyHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp)
@@ -197,13 +241,13 @@ fun SkillsScreen(
                                 onClick = { onRunPlaybook(skill.title, skill.promptTemplate, topicInput) },
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "Run ${skill.title}", tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Default.PlayArrow, contentDescription = strings.skillsRunButton, tint = MaterialTheme.colorScheme.primary)
                             }
                             IconButton(
                                 onClick = { onDeleteCustomSkill(skill.id) },
                                 modifier = Modifier.minimumInteractiveComponentSize()
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete ${skill.title}", tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Default.Delete, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -215,32 +259,32 @@ fun SkillsScreen(
 
     if (showCreateDialog) {
         var title by remember { mutableStateOf("") }
-        var category by remember { mutableStateOf("Custom") }
+        var category by remember { mutableStateOf("") }
         var description by remember { mutableStateOf("") }
         var promptTemplate by remember { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { showCreateDialog = false },
-            title = { Text("Create Cloud Skill") },
+            title = { Text(strings.skillsDialogTitle) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Skill title") }, singleLine = true)
-                    OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text("Category") }, singleLine = true)
-                    OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Short description") })
-                    OutlinedTextField(value = promptTemplate, onValueChange = { promptTemplate = it }, label = { Text("Prompt instruction") }, minLines = 2)
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(strings.skillsNameLabel) }, singleLine = true)
+                    OutlinedTextField(value = category, onValueChange = { category = it }, label = { Text(strings.skillsCategoryLabel) }, singleLine = true)
+                    OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text(strings.skillsDescLabel) })
+                    OutlinedTextField(value = promptTemplate, onValueChange = { promptTemplate = it }, label = { Text(strings.skillsPromptLabel) }, minLines = 2)
                 }
             },
             confirmButton = {
                 Button(
                     enabled = title.isNotBlank() && promptTemplate.isNotBlank(),
                     onClick = {
-                        onAddCustomSkill(title, category, description, promptTemplate)
+                        onAddCustomSkill(title, category.ifBlank { strings.skillsCategoryLabel }, description, promptTemplate)
                         showCreateDialog = false
                     }
-                ) { Text("Save Skill") }
+                ) { Text(strings.save) }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showCreateDialog = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -254,7 +298,9 @@ fun SubAgentsScreen(
     onRunTaskWithAgent: (SubAgentRole, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     val activeRole = SubAgentRole.fromId(settings.activeSubAgentId)
+    val activeRoleTitle = strings.subAgentTitle(activeRole)
     var quickPrompt by remember { mutableStateOf("") }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -271,17 +317,17 @@ fun SubAgentsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Psychology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Specialized Sub-Agents", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.subAgentsTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     Text(
-                        text = "Active Agent: ${activeRole.title}. Har specialist chat aur voice calls me apni expertise use karta hai.",
+                        text = "${strings.activeBadge}: $activeRoleTitle • ${strings.subAgentsSub(settings.assistantName)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = quickPrompt,
                         onValueChange = { quickPrompt = it },
-                        label = { Text("Test ${activeRole.title} right here") },
+                        label = { Text(strings.runTaskTopicLabel) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Button(
@@ -291,13 +337,13 @@ fun SubAgentsScreen(
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Run with ${activeRole.title}")
+                        Text(strings.skillsRunButton)
                     }
                 }
             }
 
             if (toolOutputState !is ToolUiState.Idle) {
-                ToolResultOutputCard(state = toolOutputState, title = "${activeRole.title} Response")
+                ToolResultOutputCard(state = toolOutputState, title = activeRoleTitle, assistantName = settings.assistantName)
             }
 
             SubAgentRole.entries.forEach { role ->
@@ -315,15 +361,15 @@ fun SubAgentsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(role.title, style = MaterialTheme.typography.titleSmall)
+                            Text(strings.subAgentTitle(role), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = role.subtitle,
+                                text = strings.subAgentSubtitle(role),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         if (selected) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Active", tint = MaterialTheme.colorScheme.primary)
+                            Icon(Icons.Default.CheckCircle, contentDescription = strings.activeBadge, tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -343,6 +389,7 @@ fun ConnectorsScreen(
     onSendTelegramBot: (String, String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     val context = LocalContext.current
     var ghUser by remember { mutableStateOf("") }
     var ghToken by remember { mutableStateOf("") }
@@ -360,26 +407,24 @@ fun ConnectorsScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // GitHub Live Connector
             FrostedCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Code, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("GitHub Connector (Live REST API)", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.connectorsGithubTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     OutlinedTextField(
                         value = ghUser,
                         onValueChange = { ghUser = it },
-                        label = { Text("GitHub Username") },
-                        placeholder = { Text("e.g. torvalds or your username") },
+                        label = { Text(strings.connectorsGithubUserLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = ghToken,
                         onValueChange = { ghToken = it },
-                        label = { Text("Personal Access Token (optional)") },
+                        label = { Text(strings.connectorsGithubTokenLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -391,14 +436,14 @@ fun ConnectorsScreen(
                         if (isFetchingRepos) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
-                            Text("Fetch Repositories")
+                            Text(strings.connectorsGithubFetchBtn)
                         }
                     }
                 }
             }
 
             if (toolOutputState !is ToolUiState.Idle) {
-                ToolResultOutputCard(state = toolOutputState, title = "Maya Repo Analysis")
+                ToolResultOutputCard(state = toolOutputState, title = strings.connectorsGithubTitle)
             }
 
             githubRepos.forEach { repo ->
@@ -425,42 +470,41 @@ fun ConnectorsScreen(
                                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(repo.htmlUrl)))
                                 },
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Open GitHub") }
+                            ) { Text(strings.openGithubLabel) }
                             Button(
                                 onClick = { onAnalyzeRepoWithMaya(repo) },
                                 modifier = Modifier.weight(1f)
-                            ) { Text("Ask Maya") }
+                            ) { Text(strings.askAssistantLabel("AI")) }
                         }
                     }
                 }
             }
 
-            // Telegram Bot Connector
             FrostedCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Telegram Bot & Quick Share", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.connectorsTelegramTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     OutlinedTextField(
                         value = tgToken,
                         onValueChange = { tgToken = it },
-                        label = { Text("Telegram Bot Token (from @BotFather)") },
+                        label = { Text(strings.connectorsBotTokenLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = tgChatId,
                         onValueChange = { tgChatId = it },
-                        label = { Text("Target Chat ID") },
+                        label = { Text(strings.connectorsChatIdLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = tgMessage,
                         onValueChange = { tgMessage = it },
-                        label = { Text("Message to send") },
+                        label = { Text(strings.connectorsMessageLabel) },
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -469,20 +513,20 @@ fun ConnectorsScreen(
                             onClick = { onSendTelegramBot(tgToken, tgChatId, tgMessage) },
                             enabled = tgToken.isNotBlank() && tgChatId.isNotBlank() && tgMessage.isNotBlank(),
                             modifier = Modifier.weight(1f)
-                        ) { Text("Send via Bot") }
+                        ) { Text(strings.connectorsSendBtn) }
                         OutlinedButton(
                             onClick = {
                                 val share = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, tgMessage.ifBlank { "Hello from Maya!" })
+                                    putExtra(Intent.EXTRA_TEXT, tgMessage.ifBlank { strings.homeBannerReady })
                                 }
-                                context.startActivity(Intent.createChooser(share, "Share message"))
+                                context.startActivity(Intent.createChooser(share, strings.shareLabel))
                             },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Share")
+                            Text(strings.shareLabel)
                         }
                     }
                 }
@@ -500,6 +544,7 @@ fun AiEmailScreen(
     onOpenEmailApp: (String, String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var toEmail by remember { mutableStateOf("") }
     var subjectHint by remember { mutableStateOf("") }
     var details by remember { mutableStateOf("") }
@@ -518,12 +563,12 @@ fun AiEmailScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("AI Email Writer & Sender", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.aiEmailTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     OutlinedTextField(
                         value = toEmail,
                         onValueChange = { toEmail = it },
-                        label = { Text("Recipient Email") },
+                        label = { Text(strings.aiEmailToLabel) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -531,14 +576,14 @@ fun AiEmailScreen(
                     OutlinedTextField(
                         value = subjectHint,
                         onValueChange = { subjectHint = it },
-                        label = { Text("Subject / Topic") },
+                        label = { Text(strings.aiEmailTopicLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = details,
                         onValueChange = { details = it },
-                        label = { Text("Kya likhna hai? (Details)") },
+                        label = { Text(strings.aiEmailDetailsLabel) },
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -549,13 +594,13 @@ fun AiEmailScreen(
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Write Email with Maya")
+                        Text(strings.aiEmailDraftBtn)
                     }
                 }
             }
 
             if (emailDraftState !is ToolUiState.Idle) {
-                ToolResultOutputCard(state = emailDraftState, title = "Generated Draft")
+                ToolResultOutputCard(state = emailDraftState, title = strings.aiEmailTitle)
             }
 
             val draftText = when (emailDraftState) {
@@ -580,7 +625,7 @@ fun AiEmailScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Open in Email App")
+                    Text(strings.aiEmailOpenAppBtn)
                 }
             }
 
@@ -603,14 +648,22 @@ fun PhoneControlScreen(
     onPlayMusic: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     val context = LocalContext.current
     var torchOn by remember { mutableStateOf(false) }
     var alarmHour by remember { mutableStateOf("07") }
     var alarmMinute by remember { mutableStateOf("30") }
-    var alarmLabel by remember { mutableStateOf("Maya Wake Up") }
+    var alarmLabel by remember(strings.phoneWakeUpDefaultLabel) { mutableStateOf(strings.phoneWakeUpDefaultLabel) }
     var phoneInput by remember { mutableStateOf(settings.phoneNumber) }
     var smsBody by remember { mutableStateOf("") }
     var musicQuery by remember { mutableStateOf(settings.favoriteSong) }
+
+    val isBn = strings.navHome == "হোম"
+    val isHi = strings.navHome == "होम"
+    val wifiLabel = when { isBn -> "ওয়াই-ফাই"; isHi -> "वाई-फाई"; else -> "Wi-Fi" }
+    val min1Label = when { isBn -> "১ মিনিট"; isHi -> "१ मिनट"; else -> "1 Min" }
+    val min5Label = when { isBn -> "৫ মিনিট"; isHi -> "५ मिनट"; else -> "5 Min" }
+    val min15Label = when { isBn -> "১৫ মিনিট"; isHi -> "१५ मिनट"; else -> "15 Min" }
 
     val callPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -627,13 +680,12 @@ fun PhoneControlScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hardware & Quick Controls
             FrostedCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Bolt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Hardware & System Panels", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.phonePanelsTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
@@ -647,7 +699,7 @@ fun PhoneControlScreen(
                         ) {
                             Icon(if (torchOn) Icons.Default.FlashlightOff else Icons.Default.FlashlightOn, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (torchOn) "Torch OFF" else "Torch ON")
+                            Text(if (torchOn) strings.phoneFlashOff else strings.phoneFlashOn)
                         }
                         OutlinedButton(
                             onClick = { onOpenPanel("wifi") },
@@ -655,30 +707,33 @@ fun PhoneControlScreen(
                         ) {
                             Icon(Icons.Default.Wifi, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Wi-Fi Panel")
+                            Text(wifiLabel)
                         }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Internet", "Volume", "Bluetooth", "Display").forEach { panel ->
-                            FilterChip(selected = false, onClick = { onOpenPanel(panel) }, label = { Text(panel) })
+                        listOf("internet", "volume", "bluetooth", "display").forEach { panelId ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { onOpenPanel(panelId) },
+                                label = { Text(localizedPanelLabel(panelId, strings)) }
+                            )
                         }
                     }
                 }
             }
 
-            // Alarm & Timer
             FrostedCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Alarm, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Alarms & Timers", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.phoneAlarmTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = alarmHour,
                             onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) alarmHour = it },
-                            label = { Text("Hr (0-23)") },
+                            label = { Text(strings.phoneHourLabel) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -686,7 +741,7 @@ fun PhoneControlScreen(
                         OutlinedTextField(
                             value = alarmMinute,
                             onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) alarmMinute = it },
-                            label = { Text("Min") },
+                            label = { Text(strings.phoneMinuteLabel) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -694,7 +749,7 @@ fun PhoneControlScreen(
                         OutlinedTextField(
                             value = alarmLabel,
                             onValueChange = { alarmLabel = it },
-                            label = { Text("Label") },
+                            label = { Text(strings.journalTitleLabel) },
                             singleLine = true,
                             modifier = Modifier.weight(1.4f)
                         )
@@ -704,36 +759,35 @@ fun PhoneControlScreen(
                             onSetAlarm(alarmHour.toIntOrNull() ?: 7, alarmMinute.toIntOrNull() ?: 30, alarmLabel)
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Set Alarm") }
+                    ) { Text(strings.phoneSetAlarmBtn) }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onSetTimer(60, "1 Min Timer") }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { onSetTimer(60, min1Label) }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("1 Min")
+                            Text(min1Label)
                         }
-                        OutlinedButton(onClick = { onSetTimer(300, "5 Min Timer") }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { onSetTimer(300, min5Label) }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("5 Min")
+                            Text(min5Label)
                         }
-                        OutlinedButton(onClick = { onSetTimer(900, "15 Min Focus") }, modifier = Modifier.weight(1f)) {
+                        OutlinedButton(onClick = { onSetTimer(900, min15Label) }, modifier = Modifier.weight(1f)) {
                             Icon(Icons.Default.Timer, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("15 Min")
+                            Text(min15Label)
                         }
                     }
                 }
             }
 
-            // Call & SMS
             FrostedCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Call & SMS", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.phoneCallSmsTitle, style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = phoneInput,
                         onValueChange = { phoneInput = it },
-                        label = { Text("Phone Number") },
+                        label = { Text(strings.phoneNumberLabel) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -741,7 +795,7 @@ fun PhoneControlScreen(
                     OutlinedTextField(
                         value = smsBody,
                         onValueChange = { smsBody = it },
-                        label = { Text("SMS Message") },
+                        label = { Text(strings.phoneSmsTextLabel) },
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -759,7 +813,7 @@ fun PhoneControlScreen(
                         ) {
                             Icon(Icons.Default.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Call")
+                            Text(strings.phoneCallBtn)
                         }
                         OutlinedButton(
                             enabled = phoneInput.isNotBlank(),
@@ -768,25 +822,24 @@ fun PhoneControlScreen(
                         ) {
                             Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("SMS")
+                            Text(strings.phoneSmsBtn)
                         }
                     }
                 }
             }
 
-            // App Launcher & Music
             FrostedCard(cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Open Apps & Music", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.phoneOpenAppsMusicTitle, style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(
                             value = musicQuery,
                             onValueChange = { musicQuery = it },
-                            label = { Text("Play in ${settings.musicApp.label}") },
+                            label = { Text(settings.musicApp.label) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        Button(onClick = { onPlayMusic(musicQuery) }) { Text("Play") }
+                        Button(onClick = { onPlayMusic(musicQuery) }) { Text(strings.quickMusicPlay) }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("WhatsApp", "YouTube", "YT Music", "Spotify", "Chrome", "Maps", "Camera", "Gmail", "Clock").forEach { appName ->
@@ -808,8 +861,10 @@ fun PhoneControlScreen(
 @Composable
 private fun ToolResultOutputCard(
     state: ToolUiState,
-    title: String
+    title: String,
+    assistantName: String = "Maya"
 ) {
+    val strings = LocalMayaStrings.current
     FrostedCard(cornerRadius = 20.dp) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -819,7 +874,7 @@ private fun ToolResultOutputCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Maya kaam kar rahi hai...", style = MaterialTheme.typography.bodySmall)
+                        Text(strings.assistantWorking(assistantName), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 is ToolUiState.Streaming -> Text(state.text, style = MaterialTheme.typography.bodyMedium)

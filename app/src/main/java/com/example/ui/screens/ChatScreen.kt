@@ -55,7 +55,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
@@ -63,6 +62,7 @@ import com.example.data.remote.ChatMessageDoc
 import com.example.model.UserSettings
 import com.example.ui.components.FirebaseAiNoticeBanner
 import com.example.ui.components.FrostedCard
+import com.example.ui.i18n.LocalMayaStrings
 import com.example.ui.theme.LocalMayaColors
 
 @Composable
@@ -82,6 +82,7 @@ fun ChatScreen(
     onOpenModesSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
@@ -120,7 +121,7 @@ fun ChatScreen(
                 ) {
                     AssistChip(
                         onClick = onOpenModesSettings,
-                        label = { Text("${settings.persona.displayName} • ${settings.companionLevel.title}") }
+                        label = { Text("${settings.persona.displayName} • ${strings.companionTitle(settings.companionLevel)}") }
                     )
                     AssistChip(
                         onClick = onOpenModesSettings,
@@ -131,7 +132,7 @@ fun ChatScreen(
                     TextButton(onClick = onClearChat) {
                         Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Clear")
+                        Text(strings.chatClearButton)
                     }
                 }
             }
@@ -183,7 +184,7 @@ fun ChatScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "${settings.assistantName} likh rahi hai...",
+                                        text = strings.chatTyping(settings.assistantName),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -214,7 +215,7 @@ fun ChatScreen(
                     ) {
                         AsyncImage(
                             model = attachedImageUri,
-                            contentDescription = "Attached preview",
+                            contentDescription = strings.scanSelectedImageDesc,
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(RoundedCornerShape(8.dp)),
@@ -222,12 +223,12 @@ fun ChatScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Photo attached",
+                            text = strings.chatPhotoAttached,
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = { onAttachImage(null) }) {
-                            Icon(Icons.Default.Close, contentDescription = "Remove image", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Close, contentDescription = strings.chatRemoveImageDesc, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -250,13 +251,13 @@ fun ChatScreen(
                         .minimumInteractiveComponentSize()
                         .testTag("chat_attach_button")
                 ) {
-                    Icon(Icons.Default.AttachFile, contentDescription = "Attach image")
+                    Icon(Icons.Default.AttachFile, contentDescription = strings.chatAttachPhotoDesc)
                 }
 
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("${settings.assistantName} se baat karo...") },
+                    placeholder = { Text(strings.chatInputPlaceholder(settings.assistantName)) },
                     shape = RoundedCornerShape(24.dp),
                     maxLines = 3,
                     modifier = Modifier
@@ -274,7 +275,7 @@ fun ChatScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Mic,
-                        contentDescription = "Speak",
+                        contentDescription = strings.navVoiceSpeakWith(settings.assistantName),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -296,7 +297,7 @@ fun ChatScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "Send message",
+                            contentDescription = strings.chatSendDesc,
                             tint = Color.White
                         )
                     }
@@ -315,6 +316,7 @@ private fun ChatBubbleItem(
 ) {
     val isUser = message.role == "user"
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -330,7 +332,7 @@ private fun ChatBubbleItem(
                     if (!message.imageUri.isNullOrBlank()) {
                         AsyncImage(
                             model = message.imageUri,
-                            contentDescription = "User photo",
+                            contentDescription = strings.scanSelectedImageDesc,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(150.dp)
@@ -379,7 +381,7 @@ private fun ChatBubbleItem(
                                     color = mayaColors.warningContainer
                                 ) {
                                     Text(
-                                        text = stringResource(R.string.sample_badge),
+                                        text = strings.chatRestoredBadge,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = mayaColors.warningAccent,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -395,7 +397,7 @@ private fun ChatBubbleItem(
                         ) {
                             Icon(
                                 imageVector = if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = "Read aloud",
+                                contentDescription = if (isSpeaking) strings.chatStopDesc else strings.chatReadAloud,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -419,11 +421,12 @@ private fun EmptyChatState(
     userName: String,
     onPromptPick: (String) -> Unit
 ) {
+    val strings = LocalMayaStrings.current
     val starters = listOf(
-        "Hello $assistantName, কেমন আছো?",
-        "Mujhe aaj ek romantic shayari sunao",
-        "Create a quick study plan for exams",
-        "Tell me a fun fact in Jarvis style"
+        strings.chatStarter1(assistantName),
+        strings.chatStarter2(assistantName),
+        strings.chatStarter3,
+        strings.chatStarter4(assistantName)
     )
     FrostedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -443,13 +446,13 @@ private fun EmptyChatState(
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Hey $userName, main $assistantName hoon!",
+                text = strings.morningGreeting(userName),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Neeche se koi prompt chuno ya khud kuch poochho.",
+                text = strings.chatEmptyHint(assistantName),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

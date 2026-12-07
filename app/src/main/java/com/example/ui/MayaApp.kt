@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -64,6 +65,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -92,12 +94,17 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.data.ai.LiveCallStatus
+import com.example.data.prefs.UserPreferencesRepository
 import com.example.firebase.authStateFlow
 import com.example.firebase.signOut
+import com.example.model.UserSettings
 import com.example.ui.components.BottomNavTab
 import com.example.ui.components.MayaAtmosphericBackground
 import com.example.ui.components.MayaBottomBar
 import com.example.ui.components.MayaTopBar
+import com.example.ui.i18n.LocalMayaStrings
+import com.example.ui.i18n.MayaStrings
+import com.example.ui.i18n.mayaStringsFor
 import com.example.ui.screens.AboutPrivacyScreen
 import com.example.ui.screens.AiEmailScreen
 import com.example.ui.screens.AssistantSettingsScreen
@@ -123,6 +130,7 @@ import com.example.ui.screens.SettingsHubScreen
 import com.example.ui.screens.SkillsScreen
 import com.example.ui.screens.SubAgentsScreen
 import com.example.ui.screens.VoiceEngineScreen
+import com.example.ui.screens.VoiceStudioScreen
 import com.example.ui.screens.YaadeinScreen
 import com.example.ui.theme.LocalMayaColors
 import com.example.ui.theme.MayaTheme
@@ -136,6 +144,7 @@ import kotlinx.coroutines.launch
 object MayaRoutes {
     const val HOME = "home"
     const val SCAN = "scan"
+    const val VOICE_STUDIO = "voice_studio"
     const val YAADEIN = "yaadein"
     const val CHAT = "chat"
     const val JOURNAL = "journal"
@@ -164,6 +173,10 @@ object MayaRoutes {
 @Composable
 fun MayaApp(auth: FirebaseAuth? = null) {
     val context = LocalContext.current
+    val prefsRepo = remember(context) { UserPreferencesRepository(context) }
+    val rootSettings by prefsRepo.settingsFlow.collectAsStateWithLifecycle(initialValue = UserSettings())
+    val rootScope = rememberCoroutineScope()
+
     val resolvedAuth = remember(auth, context) {
         auth ?: if (FirebaseApp.getApps(context).isNotEmpty()) {
             runCatching { Firebase.auth }.getOrNull()
@@ -183,8 +196,9 @@ fun MayaApp(auth: FirebaseAuth? = null) {
                         useLocalStoreOnly = true
                     )
                 )
+                val strings = mayaStringsFor(rootSettings.language)
                 AuthenticatedMayaApp(
-                    userEmail = "On-Device Mode",
+                    userEmail = strings.settingsLocalActiveTitle,
                     viewModel = viewModel,
                     isLocalMode = true
                 )
@@ -199,7 +213,15 @@ fun MayaApp(auth: FirebaseAuth? = null) {
     val user = currentUser
     if (user == null) {
         MayaTheme {
-            AuthScreen(onAuthSuccess = {})
+            CompositionLocalProvider(LocalMayaStrings provides mayaStringsFor(rootSettings.language)) {
+                AuthScreen(
+                    onAuthSuccess = {},
+                    selectedLanguage = rootSettings.language,
+                    onSelectLanguage = { lang ->
+                        rootScope.launch { prefsRepo.setLanguage(lang) }
+                    }
+                )
+            }
         }
         return
     }
@@ -249,9 +271,23 @@ private fun AuthenticatedMayaApp(
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val attachedImageUri by viewModel.selectedImageUriForChat.collectAsStateWithLifecycle()
+    val customVoices by viewModel.customVoices.collectAsStateWithLifecycle()
+    val isStudioGenerating by viewModel.isStudioGenerating.collectAsStateWithLifecycle()
+    val isStudioPlaying by viewModel.isStudioPlaying.collectAsStateWithLifecycle()
+    val studioAudioBytes by viewModel.studioAudioBytes.collectAsStateWithLifecycle()
+    val studioAudioTitle by viewModel.studioAudioTitle.collectAsStateWithLifecycle()
+    val studioError by viewModel.studioError.collectAsStateWithLifecycle()
+    val isStudioCreatingVoice by viewModel.isStudioCreatingVoice.collectAsStateWithLifecycle()
+    val isRecordingSample by viewModel.isRecordingSample.collectAsStateWithLifecycle()
+    val isRecordingConsent by viewModel.isRecordingConsent.collectAsStateWithLifecycle()
+    val recordSeconds by viewModel.recordSeconds.collectAsStateWithLifecycle()
+    val cloneSampleAudio by viewModel.cloneSampleAudio.collectAsStateWithLifecycle()
+    val cloneConsentAudio by viewModel.cloneConsentAudio.collectAsStateWithLifecycle()
 
     val darkTheme = settings.darkThemeOverride ?: isSystemInDarkTheme()
+    val strings = remember(settings.language) { mayaStringsFor(settings.language) }
 
+    CompositionLocalProvider(LocalMayaStrings provides strings) {
     MayaTheme(darkTheme = darkTheme) {
         if (isLocalMode && !hasLoadedPrefs) {
             MayaAtmosphericBackground {
@@ -301,7 +337,7 @@ private fun AuthenticatedMayaApp(
                 viewModel.startLiveCall()
             } else {
                 scope.launch {
-                    snackbarHostState.showSnackbar("Live call ke liye Microphone permission zaroori hai.")
+                    snackbarHostState.showSnackbar(strings.liveCallMicRequiredMsg)
                 }
             }
         }
@@ -331,37 +367,38 @@ private fun AuthenticatedMayaApp(
         }
 
         val primaryTabRoutes = remember {
-            setOf(MayaRoutes.HOME, MayaRoutes.SCAN, MayaRoutes.YAADEIN, MayaRoutes.CHAT)
+            setOf(MayaRoutes.HOME, MayaRoutes.SCAN, MayaRoutes.VOICE_STUDIO, MayaRoutes.YAADEIN, MayaRoutes.CHAT)
         }
         val isPrimaryTab = currentRoute in primaryTabRoutes
         val unreadCount = remember(notifications) { notifications.count { !it.read } }
 
         val topBarTitle = when (currentRoute) {
             MayaRoutes.HOME -> settings.assistantName
-            MayaRoutes.SCAN -> "Scan"
-            MayaRoutes.YAADEIN -> "Yaadein"
-            MayaRoutes.CHAT -> "${settings.assistantName} Chat"
-            MayaRoutes.JOURNAL -> "Journal & Mood"
-            MayaRoutes.CODING -> "Website / Coding"
-            MayaRoutes.GAMES -> "Games with ${settings.assistantName}"
-            MayaRoutes.BROWSER -> "Browser"
-            MayaRoutes.RULES -> "${settings.assistantName} ke Rules"
-            MayaRoutes.QUICK_ACTIONS -> "Quick Actions"
-            MayaRoutes.PHONE_CONTROL -> "Phone Control"
-            MayaRoutes.SKILLS -> "Skills & Playbooks"
-            MayaRoutes.SUB_AGENTS -> "Sub-agents"
-            MayaRoutes.CONNECTORS -> "Connectors"
-            MayaRoutes.AI_EMAIL -> "AI Email Writer"
-            MayaRoutes.NOTIFICATIONS -> "Notifications"
-            MayaRoutes.PRIVACY -> "Privacy Policy"
-            MayaRoutes.ABOUT -> "About"
-            MayaRoutes.SETTINGS -> "Settings"
-            MayaRoutes.SETTINGS_PERSONAL -> "Personal"
-            MayaRoutes.SETTINGS_ASSISTANT -> settings.assistantName
-            MayaRoutes.SETTINGS_VOICE -> "Voice engine"
-            MayaRoutes.SETTINGS_SECRET -> "Secret settings"
-            MayaRoutes.SETTINGS_PRIVACY -> "App Lock & Backup"
-            MayaRoutes.SETTINGS_PERMISSIONS -> "Permissions & Background"
+            MayaRoutes.SCAN -> strings.scanTitle
+            MayaRoutes.VOICE_STUDIO -> strings.voiceStudioTitle
+            MayaRoutes.YAADEIN -> strings.memoriesTitle
+            MayaRoutes.CHAT -> strings.chatScreenTitle(settings.assistantName)
+            MayaRoutes.JOURNAL -> strings.drawerJournalTitle
+            MayaRoutes.CODING -> strings.drawerCodingTitle
+            MayaRoutes.GAMES -> strings.drawerGamesTitle
+            MayaRoutes.BROWSER -> strings.drawerBrowserTitle
+            MayaRoutes.RULES -> strings.drawerRulesTitle
+            MayaRoutes.QUICK_ACTIONS -> strings.drawerQuickActionsTitle
+            MayaRoutes.PHONE_CONTROL -> strings.drawerPhoneControlTitle
+            MayaRoutes.SKILLS -> strings.drawerSkillsTitle
+            MayaRoutes.SUB_AGENTS -> strings.drawerSubAgentsTitle
+            MayaRoutes.CONNECTORS -> strings.drawerConnectorsTitle
+            MayaRoutes.AI_EMAIL -> strings.drawerAiEmailTitle
+            MayaRoutes.NOTIFICATIONS -> strings.drawerNotificationsTitle
+            MayaRoutes.PRIVACY -> strings.aboutPrivacyTitle
+            MayaRoutes.ABOUT -> strings.drawerAboutTitle
+            MayaRoutes.SETTINGS -> strings.settingsTitle
+            MayaRoutes.SETTINGS_PERSONAL -> strings.settingsPersonalTitle
+            MayaRoutes.SETTINGS_ASSISTANT -> strings.settingsAssistantTitle
+            MayaRoutes.SETTINGS_VOICE -> strings.settingsVoiceChoiceTitle
+            MayaRoutes.SETTINGS_SECRET -> strings.settingsCompanionTitle
+            MayaRoutes.SETTINGS_PRIVACY -> strings.settingsSecretTitle
+            MayaRoutes.SETTINGS_PERMISSIONS -> strings.settingsPermissionsTitle
             else -> settings.assistantName
         }
 
@@ -389,7 +426,7 @@ private fun AuthenticatedMayaApp(
             }
             if (isLocalMode && settings.geminiApiKey.isBlank()) {
                 scope.launch {
-                    snackbarHostState.showSnackbar("Pehle apni Gemini API Key add karein.")
+                    snackbarHostState.showSnackbar(strings.setupRequiredKeyMsg)
                 }
                 viewModel.completeSetup(false)
                 return
@@ -424,6 +461,7 @@ private fun AuthenticatedMayaApp(
                     assistantName = settings.assistantName,
                     userEmail = userEmail,
                     isLocalMode = isLocalMode,
+                    strings = strings,
                     onSearchClick = { navigateDrawerRoute(MayaRoutes.SETTINGS) },
                     onStartLiveCall = {
                         scope.launch { drawerState.close() }
@@ -454,7 +492,7 @@ private fun AuthenticatedMayaApp(
                                     ) {
                                         Icon(
                                             imageVector = if (liveActive) Icons.Default.Stop else Icons.Default.Mic,
-                                            contentDescription = if (liveActive) "Stop Live Call" else "Start Live Call"
+                                            contentDescription = if (liveActive) strings.liveEnd else strings.navVoiceSpeakWith(settings.assistantName)
                                         )
                                     }
                                 },
@@ -464,16 +502,17 @@ private fun AuthenticatedMayaApp(
                             ) {
                                 BottomNavTab.entries.forEach { tab ->
                                     val selected = currentRoute == tab.route
+                                    val tabLabel = tab.localizedLabel(strings)
                                     NavigationRailItem(
                                         selected = selected,
                                         onClick = { navigateTopLevel(tab.route) },
                                         icon = {
                                             Icon(
                                                 imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                contentDescription = tab.label
+                                                contentDescription = tabLabel
                                             )
                                         },
-                                        label = { Text(tab.label) }
+                                        label = { Text(tabLabel) }
                                     )
                                 }
                             }
@@ -512,6 +551,7 @@ private fun AuthenticatedMayaApp(
                                     MayaBottomBar(
                                         currentRoute = currentRoute,
                                         isListening = liveActive,
+                                        assistantName = settings.assistantName,
                                         onNavigateTab = { tab -> navigateTopLevel(tab.route) },
                                         onVoiceOrbClick = { triggerDirectLiveCall(toggleStopIfActive = true) }
                                     )
@@ -545,7 +585,7 @@ private fun AuthenticatedMayaApp(
                                         onOpenJournal = { navController.navigate(MayaRoutes.JOURNAL) },
                                         onOpenMoodLogger = { navController.navigate(MayaRoutes.JOURNAL) },
                                         onStartStudyChat = {
-                                            viewModel.sendChatMessage("Mujhe padhai me help chahiye — ek smart study plan aur topic breakdown do.")
+                                            viewModel.sendChatMessage(strings.studyPromptTemplate(strings.pillStudy))
                                             navigateTopLevel(MayaRoutes.CHAT)
                                         },
                                         onSendPromptToChat = { prompt, uri ->
@@ -565,6 +605,45 @@ private fun AuthenticatedMayaApp(
                                         onAnalyzeScan = { prompt, uri ->
                                             viewModel.analyzeScan(prompt, uri)
                                         }
+                                    )
+                                }
+
+                                composable(MayaRoutes.VOICE_STUDIO) {
+                                    VoiceStudioScreen(
+                                        customVoices = customVoices,
+                                        isGenerating = isStudioGenerating,
+                                        isPlaying = isStudioPlaying,
+                                        generatedWavBytes = studioAudioBytes,
+                                        generatedTitle = studioAudioTitle,
+                                        studioError = studioError,
+                                        isCreatingVoice = isStudioCreatingVoice,
+                                        isRecordingSample = isRecordingSample,
+                                        isRecordingConsent = isRecordingConsent,
+                                        recordSeconds = recordSeconds,
+                                        sampleAudio = cloneSampleAudio,
+                                        consentAudio = cloneConsentAudio,
+                                        onClearError = { viewModel.clearStudioError() },
+                                        onGenerateSingle = { text, voice, emotion ->
+                                            viewModel.generateSingleStudioVoice(text, voice, emotion)
+                                        },
+                                        onGenerateDialogue = { turns, boy, girl, emotion ->
+                                            viewModel.generateDialogueStudioVoice(turns, boy, girl, emotion)
+                                        },
+                                        onTogglePlay = { viewModel.togglePlayStudioAudio() },
+                                        onDownloadAudio = { viewModel.downloadStudioAudio() },
+                                        onShareAudio = { viewModel.shareStudioAudio(context) },
+                                        onStartSampleRecord = { viewModel.startCloneSampleRecording() },
+                                        onStopSampleRecord = { viewModel.stopCloneSampleRecording() },
+                                        onImportSampleUri = { viewModel.importCloneSampleUri(it) },
+                                        onStartConsentRecord = { viewModel.startCloneConsentRecording() },
+                                        onStopConsentRecord = { viewModel.stopCloneConsentRecording() },
+                                        onCreateClonedVoice = { name, gender ->
+                                            viewModel.createClonedVoice(name, gender)
+                                        },
+                                        onCreateDesignedVoice = { name, gender, prompt ->
+                                            viewModel.createDesignedVoice(name, gender, prompt)
+                                        },
+                                        onDeleteCustomVoice = { viewModel.deleteCustomVoice(it) }
                                     )
                                 }
 
@@ -825,6 +904,7 @@ private fun AuthenticatedMayaApp(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -832,6 +912,7 @@ private fun MayaDrawerContent(
     assistantName: String,
     userEmail: String?,
     isLocalMode: Boolean,
+    strings: MayaStrings,
     onSearchClick: () -> Unit,
     onStartLiveCall: () -> Unit,
     onNavigate: (String) -> Unit,
@@ -864,7 +945,7 @@ private fun MayaDrawerContent(
                 Column {
                     Text(assistantName, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        text = userEmail ?: "Free Multilingual AI",
+                        text = userEmail ?: strings.drawerHeaderSub,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -892,45 +973,46 @@ private fun MayaDrawerContent(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Settings me dhundo",
+                        text = strings.searchSettingsPlaceholder,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            DrawerPill(Icons.Default.Call, "Live Voice Call (Hands-Free)", onClick = onStartLiveCall)
-            DrawerPill(Icons.Default.Bolt, "Phone Control Center") { onNavigate(MayaRoutes.PHONE_CONTROL) }
-            DrawerPill(Icons.Default.Code, "Website / Coding") { onNavigate(MayaRoutes.CODING) }
-            DrawerPill(Icons.Default.SportsEsports, "Games with $assistantName") { onNavigate(MayaRoutes.GAMES) }
-            DrawerPill(Icons.Default.Public, "Browser") { onNavigate(MayaRoutes.BROWSER) }
-            DrawerPill(Icons.Default.Edit, "Journal & Mood") { onNavigate(MayaRoutes.JOURNAL) }
-            DrawerPill(Icons.Default.AutoAwesome, "Skills & Playbooks") { onNavigate(MayaRoutes.SKILLS) }
-            DrawerPill(Icons.Default.SmartToy, "Sub-agents") { onNavigate(MayaRoutes.SUB_AGENTS) }
-            DrawerPill(Icons.Default.Email, "AI Email Writer") { onNavigate(MayaRoutes.AI_EMAIL) }
-            DrawerPill(Icons.Default.Hub, "Connectors (GitHub, Telegram)") { onNavigate(MayaRoutes.CONNECTORS) }
-            DrawerPill(Icons.Default.Bolt, "Quick Actions (Music, Call, SMS)") { onNavigate(MayaRoutes.QUICK_ACTIONS) }
+            DrawerPill(Icons.Default.Call, strings.authFeatureLiveVoiceTitle, onClick = onStartLiveCall)
+            DrawerPill(Icons.Default.GraphicEq, strings.voiceStudioTitle) { onNavigate(MayaRoutes.VOICE_STUDIO) }
+            DrawerPill(Icons.Default.Bolt, strings.drawerPhoneControlTitle) { onNavigate(MayaRoutes.PHONE_CONTROL) }
+            DrawerPill(Icons.Default.Code, strings.drawerCodingTitle) { onNavigate(MayaRoutes.CODING) }
+            DrawerPill(Icons.Default.SportsEsports, strings.drawerGamesTitle) { onNavigate(MayaRoutes.GAMES) }
+            DrawerPill(Icons.Default.Public, strings.drawerBrowserTitle) { onNavigate(MayaRoutes.BROWSER) }
+            DrawerPill(Icons.Default.Edit, strings.drawerJournalTitle) { onNavigate(MayaRoutes.JOURNAL) }
+            DrawerPill(Icons.Default.AutoAwesome, strings.drawerSkillsTitle) { onNavigate(MayaRoutes.SKILLS) }
+            DrawerPill(Icons.Default.SmartToy, strings.drawerSubAgentsTitle) { onNavigate(MayaRoutes.SUB_AGENTS) }
+            DrawerPill(Icons.Default.Email, strings.drawerAiEmailTitle) { onNavigate(MayaRoutes.AI_EMAIL) }
+            DrawerPill(Icons.Default.Hub, strings.drawerConnectorsTitle) { onNavigate(MayaRoutes.CONNECTORS) }
+            DrawerPill(Icons.Default.Bolt, strings.drawerQuickActionsTitle) { onNavigate(MayaRoutes.QUICK_ACTIONS) }
 
             Text(
-                text = "SYSTEM",
+                text = strings.drawerSectionAutomation,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp, start = 4.dp)
             )
-            DrawerPill(Icons.Default.Settings, "Settings") { onNavigate(MayaRoutes.SETTINGS) }
-            DrawerPill(Icons.Default.Shield, "$assistantName ke rules") { onNavigate(MayaRoutes.RULES) }
+            DrawerPill(Icons.Default.Settings, strings.drawerSettingsTitle) { onNavigate(MayaRoutes.SETTINGS) }
+            DrawerPill(Icons.Default.Shield, strings.drawerRulesTitle) { onNavigate(MayaRoutes.RULES) }
 
             Text(
-                text = "AUR",
+                text = strings.drawerSectionApp,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp, start = 4.dp)
             )
-            DrawerPill(Icons.Default.Lock, "Privacy Policy") { onNavigate(MayaRoutes.PRIVACY) }
-            DrawerPill(Icons.Default.Info, "About") { onNavigate(MayaRoutes.ABOUT) }
-            DrawerPill(Icons.Default.Notifications, "Notifications") { onNavigate(MayaRoutes.NOTIFICATIONS) }
+            DrawerPill(Icons.Default.Lock, strings.aboutPrivacyTitle) { onNavigate(MayaRoutes.PRIVACY) }
+            DrawerPill(Icons.Default.Info, strings.drawerAboutTitle) { onNavigate(MayaRoutes.ABOUT) }
+            DrawerPill(Icons.Default.Notifications, strings.drawerNotificationsTitle) { onNavigate(MayaRoutes.NOTIFICATIONS) }
             if (!isLocalMode) {
-                DrawerPill(Icons.AutoMirrored.Filled.Logout, "Sign Out", onClick = onSignOut)
+                DrawerPill(Icons.AutoMirrored.Filled.Logout, strings.drawerSignOut, onClick = onSignOut)
             }
         }
     }

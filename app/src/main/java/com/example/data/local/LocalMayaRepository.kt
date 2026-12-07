@@ -249,14 +249,14 @@ class LocalMayaRepository(context: Context) : MayaDataRepository {
                         LocalRuleItem(
                             id = UUID.randomUUID().toString(),
                             userId = userId,
-                            ruleText = "Passwords, OTP, PIN aur card numbers kabhi save nahi karna.",
+                            ruleText = "পাসওয়ার্ড, OTP, PIN বা কার্ড নম্বর কখনো সংরক্ষণ করবে না।",
                             enabled = true,
                             createdAtMs = now
                         ),
                         LocalRuleItem(
                             id = UUID.randomUUID().toString(),
                             userId = userId,
-                            ruleText = "Hamesha respectful aur natural tone me baat karna.",
+                            ruleText = "সবসময় আন্তরিক, স্বাভাবিক ও সম্মানজনক ভাষায় কথা বলবে।",
                             enabled = true,
                             createdAtMs = now + 1
                         )
@@ -267,11 +267,11 @@ class LocalMayaRepository(context: Context) : MayaDataRepository {
                         LocalJournalItem(
                             id = UUID.randomUUID().toString(),
                             userId = userId,
-                            title = "First Note",
-                            content = "Maya on-device mode me ready hai. Settings -> Personal me apna Gemini API key add karke live AI chat aur voice chala sakte hain.",
-                            moodLabel = "Pyaar bhari",
+                            title = "প্রথম নোট",
+                            content = "মায়া অন-ডিভাইস মোডে প্রস্তুত। Settings -> ব্যক্তিগত তথ্য থেকে Gemini API Key যোগ করলে লাইভ AI চ্যাট ও ভয়েস চালু হবে।",
+                            moodLabel = "আনন্দিত",
                             moodEmoji = "💖",
-                            moodSubtext = "Sab badhiya",
+                            moodSubtext = "সব দারুণ",
                             createdAtMs = now
                         )
                     )
@@ -281,8 +281,8 @@ class LocalMayaRepository(context: Context) : MayaDataRepository {
                         LocalNotificationItem(
                             id = UUID.randomUUID().toString(),
                             userId = userId,
-                            title = "Maya Ready",
-                            message = "Phone controls, Secret Settings, Voices aur Tools active hain. AI chat ke liye Personal me Gemini API key paste karein (ya AI Studio build use karein).",
+                            title = "মায়া প্রস্তুত",
+                            message = "ফোন কন্ট্রোল, গোপন সেটিংস, কণ্ঠস্বর ও টুলস সক্রিয় আছে। AI চ্যাটের জন্য ব্যক্তিগত তথ্যে Gemini API Key দিন।",
                             read = false,
                             createdAtMs = now
                         )

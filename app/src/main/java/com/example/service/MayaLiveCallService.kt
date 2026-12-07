@@ -26,6 +26,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.example.MainActivity
 import com.example.R
+import com.example.model.AppLanguage
+import com.example.ui.i18n.mayaStringsFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -46,6 +48,8 @@ class MayaLiveCallService : Service() {
     private var screenBtn: TextView? = null
     private var muteBtn: TextView? = null
     private var privateBtn: TextView? = null
+    private var openBtn: TextView? = null
+    private var endBtn: TextView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var menuExpanded = false
 
@@ -78,8 +82,9 @@ class MayaLiveCallService : Service() {
         }
 
         val assistantName = intent?.getStringExtra(EXTRA_ASSISTANT_NAME)?.ifBlank { "Maya" } ?: "Maya"
+        val language = AppLanguage.fromId(intent?.getStringExtra(EXTRA_LANGUAGE).orEmpty())
         createChannelIfNeeded()
-        val notification = buildNotification(assistantName)
+        val notification = buildNotification(assistantName, language)
 
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -146,16 +151,17 @@ class MayaLiveCallService : Service() {
             }
         }
 
-        val screenChip = makeActionChip("Screen") {
+        val strings = mayaStringsFor(state.language)
+        val screenChip = makeActionChip(strings.liveScreen) {
             MayaLiveOverlayBridge.onToggleScreenShare?.invoke()
         }
-        val muteChip = makeActionChip("Mute") {
+        val muteChip = makeActionChip(strings.liveMute) {
             MayaLiveOverlayBridge.onToggleMute?.invoke()
         }
-        val privateChip = makeActionChip("Private") {
+        val privateChip = makeActionChip(strings.livePrivate) {
             MayaLiveOverlayBridge.onToggleSpeakerPrivate?.invoke()
         }
-        val openChip = makeActionChip("Open", Color.rgb(125, 211, 252)) {
+        val openChip = makeActionChip(strings.overlayOpen, Color.rgb(125, 211, 252)) {
             val openIntent = Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -163,7 +169,7 @@ class MayaLiveCallService : Service() {
             menuExpanded = false
             controlsRow?.visibility = View.GONE
         }
-        val endChip = makeActionChip("End", Color.rgb(252, 165, 165)) {
+        val endChip = makeActionChip(strings.overlayEnd, Color.rgb(252, 165, 165)) {
             MayaLiveOverlayBridge.onEndCall?.invoke()
             menuExpanded = false
             detachOverlay()
@@ -250,6 +256,8 @@ class MayaLiveCallService : Service() {
             screenBtn = screenChip
             muteBtn = muteChip
             privateBtn = privateChip
+            openBtn = openChip
+            endBtn = endChip
             layoutParams = params
         }
     }
@@ -274,18 +282,21 @@ class MayaLiveCallService : Service() {
             setStroke(dp(3), strokeColor)
         }
 
+        val strings = mayaStringsFor(state.language)
         screenBtn?.apply {
-            text = if (state.isScreenShareOn) "Screen ON" else "Screen"
+            text = if (state.isScreenShareOn) strings.liveScreenOn else strings.liveScreen
             setTextColor(if (state.isScreenShareOn) Color.rgb(52, 211, 153) else Color.WHITE)
         }
         muteBtn?.apply {
-            text = if (state.isMuted) "Unmute" else "Mute"
+            text = if (state.isMuted) strings.liveUnmute else strings.liveMute
             setTextColor(if (state.isMuted) Color.rgb(252, 165, 165) else Color.WHITE)
         }
         privateBtn?.apply {
-            text = if (!state.isSpeakerOn) "Private ON" else "Private"
+            text = if (!state.isSpeakerOn) strings.livePrivateOn else strings.livePrivate
             setTextColor(if (!state.isSpeakerOn) Color.rgb(125, 211, 252) else Color.WHITE)
         }
+        openBtn?.text = strings.overlayOpen
+        endBtn?.text = strings.overlayEnd
     }
 
     private fun detachOverlay() {
@@ -297,6 +308,8 @@ class MayaLiveCallService : Service() {
         screenBtn = null
         muteBtn = null
         privateBtn = null
+        openBtn = null
+        endBtn = null
         layoutParams = null
         menuExpanded = false
     }
@@ -318,7 +331,8 @@ class MayaLiveCallService : Service() {
         }
     }
 
-    private fun buildNotification(assistantName: String): Notification {
+    private fun buildNotification(assistantName: String, language: AppLanguage): Notification {
+        val strings = mayaStringsFor(language)
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -331,8 +345,8 @@ class MayaLiveCallService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("$assistantName Live Call Active")
-            .setContentText("Hands-free voice conversation chalu hai")
+            .setContentTitle(strings.liveCallNotifTitle(assistantName))
+            .setContentText(strings.liveCallNotifBody)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openPending)
@@ -345,10 +359,12 @@ class MayaLiveCallService : Service() {
         private const val NOTIFICATION_ID = 4109
         private const val ACTION_STOP = "com.example.service.ACTION_STOP_LIVE_CALL"
         private const val EXTRA_ASSISTANT_NAME = "assistant_name"
+        private const val EXTRA_LANGUAGE = "app_language"
 
-        fun start(context: Context, assistantName: String) {
+        fun start(context: Context, assistantName: String, language: AppLanguage = AppLanguage.BANGLA) {
             val intent = Intent(context, MayaLiveCallService::class.java).apply {
                 putExtra(EXTRA_ASSISTANT_NAME, assistantName)
+                putExtra(EXTRA_LANGUAGE, language.id)
             }
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -49,6 +49,7 @@ import com.example.R
 import com.example.service.MayaAccessibilityService
 import com.example.service.MayaNotificationListenerService
 import com.example.ui.components.FrostedCard
+import com.example.ui.i18n.LocalMayaStrings
 import com.example.ui.theme.LocalMayaColors
 
 data class BackgroundSetupSnapshot(
@@ -174,6 +175,7 @@ fun MayaSetupHeader(
     totalSteps: Int = 3,
     assistantName: String = "Maya"
 ) {
+    val strings = LocalMayaStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -190,13 +192,13 @@ fun MayaSetupHeader(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "$assistantName set up karo",
+                    text = strings.setupHeaderTitle(assistantName),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
-                    text = "Step $step / $totalSteps",
+                    text = strings.setupStepOf(step, totalSteps),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -238,6 +240,7 @@ fun SetupPermissionCard(
     onClick: () -> Unit
 ) {
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
     FrostedCard(
         cornerRadius = 22.dp,
         onClick = onClick,
@@ -284,7 +287,7 @@ fun SetupPermissionCard(
                 color = if (isGranted) mayaColors.successContainer else mayaColors.warningAccent.copy(alpha = 0.16f)
             ) {
                 Text(
-                    text = if (isGranted) "Ho gaya" else "Baaki hai",
+                    text = if (isGranted) strings.setupEnabledBadge else strings.setupPendingBadge,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isGranted) mayaColors.successAccent else mayaColors.warningAccent,

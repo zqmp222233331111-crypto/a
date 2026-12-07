@@ -86,13 +86,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.example.R
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
 import com.example.model.CompanionLevel
@@ -104,6 +102,7 @@ import com.example.model.VoiceCatalog
 import com.example.model.VoiceEngineMode
 import com.example.model.VoiceProfile
 import com.example.ui.components.FrostedCard
+import com.example.ui.i18n.LocalMayaStrings
 import com.example.ui.theme.LocalMayaColors
 
 data class SettingsSectionEntry(
@@ -123,89 +122,90 @@ fun SettingsHubScreen(
     onNavigateSection: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var searchQuery by remember { mutableStateOf("") }
     val activeVoice = remember(settings.selectedVoiceId) { VoiceCatalog.byId(settings.selectedVoiceId) }
 
     val activeSubAgent = remember(settings.activeSubAgentId) { SubAgentRole.fromId(settings.activeSubAgentId) }
 
-    val sections = remember(settings, activeVoice, activeSubAgent) {
+    val sections = remember(settings, activeVoice, activeSubAgent, strings) {
         listOf(
             SettingsSectionEntry(
                 id = "personal",
-                title = "Personal, Music & Keys",
-                subtitle = "${settings.userName} • ${settings.musicApp.label} • ${if (settings.geminiApiKey.isNotBlank()) "Gemini Key Set" else "API Key"}",
+                title = strings.settingsPersonalTitle,
+                subtitle = "${settings.userName} • ${settings.musicApp.label} • ${if (settings.geminiApiKey.isNotBlank()) strings.setupEnabledBadge else strings.personalGeminiKeyLabel}",
                 icon = Icons.Default.Person,
-                group = "Profile"
+                group = strings.settingsGroupProfile
             ),
             SettingsSectionEntry(
                 id = "assistant",
-                title = "Assistant, Persona & Language",
+                title = strings.settingsAssistantTitle,
                 subtitle = "${settings.assistantName} (${settings.persona.displayName}) • ${settings.language.label}",
                 icon = Icons.Default.Psychology,
-                group = "Assistant"
+                group = strings.settingsGroupAssistant
             ),
             SettingsSectionEntry(
                 id = "voice",
-                title = "Voice Engine & 13 Voices",
-                subtitle = "${settings.voiceEngineMode.label} • ${activeVoice.geminiVoiceName} (${activeVoice.styleLabel})",
+                title = strings.settingsVoiceChoiceTitle,
+                subtitle = "${strings.voiceEngineLabel(settings.voiceEngineMode)} • ${activeVoice.geminiVoiceName} (${strings.voiceStyleLabel(activeVoice.id)})",
                 icon = Icons.Default.GraphicEq,
-                group = "Assistant"
+                group = strings.settingsGroupAssistant
             ),
             SettingsSectionEntry(
                 id = "secret",
-                title = "Companion & Secret Settings",
-                subtitle = "Current: ${settings.companionLevel.title} • Friendly, Romantic, Intense (18+), Custom",
+                title = strings.settingsCompanionTitle,
+                subtitle = "${strings.companionTitle(settings.companionLevel)} • ${strings.freeBadge}",
                 icon = Icons.Default.Favorite,
-                group = "Assistant"
+                group = strings.settingsGroupAssistant
             ),
             SettingsSectionEntry(
                 id = "skills",
-                title = "Skills & Playbooks",
-                subtitle = "Built-in playbooks aur cloud custom skills",
+                title = strings.drawerSkillsTitle,
+                subtitle = strings.skillsBuiltInHeader,
                 icon = Icons.Default.AutoAwesome,
-                group = "Agent Tools & Controls"
+                group = strings.settingsGroupTools
             ),
             SettingsSectionEntry(
                 id = "sub_agents",
-                title = "Sub-agents",
-                subtitle = "Active: ${activeSubAgent.title}",
+                title = strings.drawerSubAgentsTitle,
+                subtitle = strings.subAgentTitle(activeSubAgent),
                 icon = Icons.Default.SmartToy,
-                group = "Agent Tools & Controls"
+                group = strings.settingsGroupTools
             ),
             SettingsSectionEntry(
                 id = "ai_email",
-                title = "AI Email Writer",
-                subtitle = "Gemini se email likho aur mail app me kholo",
+                title = strings.drawerAiEmailTitle,
+                subtitle = strings.aiEmailSub,
                 icon = Icons.Default.Email,
-                group = "Agent Tools & Controls"
+                group = strings.settingsGroupTools
             ),
             SettingsSectionEntry(
                 id = "phone_control",
-                title = "Phone Control Center",
-                subtitle = "Torch, Alarms, Timers, Calls, SMS, Apps & System Panels",
+                title = strings.drawerPhoneControlTitle,
+                subtitle = strings.phoneControlSub,
                 icon = Icons.Default.Bolt,
-                group = "Agent Tools & Controls"
+                group = strings.settingsGroupTools
             ),
             SettingsSectionEntry(
                 id = "connectors",
-                title = "Connectors (GitHub & Telegram)",
-                subtitle = "Live GitHub repos explorer aur Telegram Bot",
+                title = strings.drawerConnectorsTitle,
+                subtitle = strings.connectorsGithubSub,
                 icon = Icons.Default.Hub,
-                group = "Agent Tools & Controls"
+                group = strings.settingsGroupTools
             ),
             SettingsSectionEntry(
                 id = "permissions",
-                title = "Permissions & Background",
-                subtitle = "Mic, Camera, Calls, Contacts, Battery, Notification & Accessibility",
+                title = strings.settingsPermissionsTitle,
+                subtitle = strings.settingsSetupWizardSub,
                 icon = Icons.Default.Shield,
-                group = "System & Privacy"
+                group = strings.settingsGroupPrivacy
             ),
             SettingsSectionEntry(
                 id = "privacy",
-                title = "App Lock, Fingerprint & Backup",
-                subtitle = "PIN: ${if (settings.appLockEnabled) "On" else "Off"} • Fingerprint: ${if (settings.biometricLockEnabled) "On" else "Off"}",
+                title = strings.settingsSecretTitle,
+                subtitle = "${strings.appLockPinTitle}: ${if (settings.appLockEnabled) strings.onLabel else strings.offLabel} • ${strings.biometricTitle}: ${if (settings.biometricLockEnabled) strings.onLabel else strings.offLabel}",
                 icon = Icons.Default.Security,
-                group = "System & Privacy"
+                group = strings.settingsGroupPrivacy
             )
         )
     }
@@ -234,7 +234,7 @@ fun SettingsHubScreen(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                placeholder = { Text("Settings me dhundo...") },
+                placeholder = { Text(strings.searchSettingsPlaceholder) },
                 singleLine = true,
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier
@@ -301,7 +301,7 @@ fun SettingsHubScreen(
             }
 
             Text(
-                text = if (isLocalMode) "STORAGE MODE" else "GOOGLE ACCOUNT",
+                text = if (isLocalMode) strings.settingsGroupLocalStorage.uppercase() else strings.settingsGroupAccount.uppercase(),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp)
@@ -315,11 +315,11 @@ fun SettingsHubScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isLocalMode) "On-Device Mode Active" else (userEmail?.takeIf { it.isNotBlank() } ?: "Google Cloud Sync Active"),
+                            text = if (isLocalMode) strings.settingsLocalActiveTitle else (userEmail?.takeIf { it.isNotBlank() } ?: strings.settingsAccountActiveTitle),
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = if (isLocalMode) "Data phone me save hai • Personal me Gemini key de sakte hain" else "Yaadein, chats aur settings securely synced",
+                            text = if (isLocalMode) strings.settingsLocalSub else strings.settingsAccountSyncedSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -335,7 +335,7 @@ fun SettingsHubScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sign Out")
+                            Text(strings.drawerSignOut)
                         }
                     }
                 }
@@ -353,6 +353,7 @@ fun PersonalSettingsScreen(
     onSave: (String, UserGender, String, MusicAppChoice, String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var name by remember(settings.userName) { mutableStateOf(settings.userName) }
     var gender by remember(settings.userGender) { mutableStateOf(settings.userGender) }
     var phone by remember(settings.phoneNumber) { mutableStateOf(settings.phoneNumber) }
@@ -378,36 +379,31 @@ fun PersonalSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Tumhara naam", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Maya tumhe kya bulaye (khaali = \"dost\")",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Text(strings.personalNameLabel, style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        placeholder = { Text("jaise Rahul") },
+                        placeholder = { Text(strings.defaultUserName) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Tum ho", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.personalGenderLabel, style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         UserGender.entries.forEach { option ->
                             FilterChip(
                                 selected = gender == option,
                                 onClick = { gender = option },
-                                label = { Text(option.label) }
+                                label = { Text(strings.genderLabel(option)) }
                             )
                         }
                     }
 
-                    Text("Phone number (optional)", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.personalPhoneLabel, style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = phone,
                         onValueChange = { phone = it },
-                        placeholder = { Text("jaise +880 17...") },
+                        placeholder = { Text("+880 / +91 ...") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -420,8 +416,7 @@ fun PersonalSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Music Preferences", style = MaterialTheme.typography.titleMedium)
-                    Text("Isme bajao", style = MaterialTheme.typography.labelLarge)
+                    Text(strings.personalMusicAppLabel, style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         MusicAppChoice.entries.forEach { app ->
                             FilterChip(
@@ -434,7 +429,7 @@ fun PersonalSettingsScreen(
                     OutlinedTextField(
                         value = favoriteSong,
                         onValueChange = { favoriteSong = it },
-                        label = { Text("Favourite gaana") },
+                        label = { Text(strings.personalFavSongLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -446,9 +441,9 @@ fun PersonalSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Gemini API Key (Optional)", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.personalGeminiKeyLabel, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "GitHub APK use karne par AI chat aur voice chalane ke liye apna free Gemini key yahan save karein (sirf aapke phone me rehta hai).",
+                        text = strings.setupKeyPrivacyNote(settings.assistantName),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -462,7 +457,7 @@ fun PersonalSettingsScreen(
                             IconButton(onClick = { showApiKey = !showApiKey }) {
                                 Icon(
                                     imageVector = if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (showApiKey) "Hide key" else "Show key"
+                                    contentDescription = if (showApiKey) strings.hideKeyDesc else strings.showKeyDesc
                                 )
                             }
                         },
@@ -480,7 +475,7 @@ fun PersonalSettingsScreen(
                     .height(52.dp)
                     .testTag("save_personal_button")
             ) {
-                Text("Save Profile")
+                Text(strings.personalSaveButton)
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -496,6 +491,7 @@ fun AssistantSettingsScreen(
     onSetDarkTheme: (Boolean?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     var assistantName by remember(settings.assistantName) { mutableStateOf(settings.assistantName) }
     var persona by remember(settings.persona) { mutableStateOf(settings.persona) }
     var language by remember(settings.language) { mutableStateOf(settings.language) }
@@ -518,16 +514,16 @@ fun AssistantSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Assistant ka naam", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.assistantNameLabel, style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = assistantName,
                         onValueChange = { assistantName = it },
-                        placeholder = { Text("jaise Maya, Aria, Jarvis...") },
+                        placeholder = { Text("Maya, Friday, Jarvis...") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text("Persona (Overall Vibe)", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.assistantPersonaLabel, style = MaterialTheme.typography.titleMedium)
                     AssistantPersona.entries.forEach { item ->
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -550,7 +546,7 @@ fun AssistantSettingsScreen(
                                 Column {
                                     Text(item.displayName, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        item.subtitle,
+                                        strings.personaSubtitle(item),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -566,13 +562,17 @@ fun AssistantSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Bhasha (Language)", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.assistantLanguageLabel, style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         AppLanguage.entries.forEach { lang ->
                             FilterChip(
                                 selected = language == lang,
-                                onClick = { language = lang },
-                                label = { Text(lang.label) }
+                                onClick = {
+                                    language = lang
+                                    onSave(assistantName, persona, lang, autoMemory)
+                                },
+                                label = { Text(lang.label) },
+                                modifier = Modifier.testTag("lang_${lang.id}")
                             )
                         }
                     }
@@ -584,9 +584,9 @@ fun AssistantSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Yaaddasht (Auto-Memory)", style = MaterialTheme.typography.titleSmall)
+                            Text(strings.assistantAutoMemTitle, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                text = "Kaam ki baatein khud save kare",
+                                text = strings.assistantAutoMemSub,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -604,10 +604,14 @@ fun AssistantSettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.DarkMode, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("App Appearance", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.settingsDarkThemeTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        val options = listOf(null to "System", false to "Light", true to "Dark")
+                        val options = listOf(
+                            null to strings.settingsThemeSystem,
+                            false to strings.settingsThemeLight,
+                            true to strings.settingsThemeDark
+                        )
                         options.forEachIndexed { idx, (value, label) ->
                             SegmentedButton(
                                 selected = settings.darkThemeOverride == value,
@@ -628,7 +632,7 @@ fun AssistantSettingsScreen(
                     .height(52.dp)
                     .testTag("save_assistant_button")
             ) {
-                Text("Save Assistant Settings")
+                Text(strings.assistantSaveButton)
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -644,6 +648,7 @@ fun VoiceEngineScreen(
     onPreviewVoice: (VoiceProfile) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     val personas = AssistantPersona.entries
     var selectedTab by remember {
         mutableIntStateOf(personas.indexOf(settings.persona).coerceAtLeast(0))
@@ -674,7 +679,7 @@ fun VoiceEngineScreen(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Engine Mode", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.voiceEngineHeading, style = MaterialTheme.typography.titleMedium)
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                         VoiceEngineMode.entries.forEachIndexed { idx, mode ->
                             SegmentedButton(
@@ -688,12 +693,12 @@ fun VoiceEngineScreen(
                                     count = VoiceEngineMode.entries.size
                                 )
                             ) {
-                                Text(mode.label)
+                                Text(strings.voiceEngineLabel(mode))
                             }
                         }
                     }
                     Text(
-                        text = selectedMode.description,
+                        text = strings.voiceEngineDesc(selectedMode),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -712,6 +717,7 @@ fun VoiceEngineScreen(
 
             voicesForTab.forEach { voice ->
                 val isSelected = settings.selectedVoiceId.equals(voice.id, ignoreCase = true)
+                val localizedStyle = strings.voiceStyleLabel(voice.id)
                 FrostedCard(
                     cornerRadius = 18.dp,
                     borderColor = if (isSelected) MaterialTheme.colorScheme.primary else LocalMayaColors.current.cardBorder,
@@ -725,9 +731,9 @@ fun VoiceEngineScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(voice.styleLabel, style = MaterialTheme.typography.titleMedium)
+                            Text(localizedStyle, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "${voice.geminiVoiceName} • ${voice.personaTab.displayName} style",
+                                text = "${voice.geminiVoiceName} • ${voice.personaTab.displayName}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -746,7 +752,7 @@ fun VoiceEngineScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = "Preview ${voice.styleLabel}",
+                                        contentDescription = "${strings.voicePreviewDesc}: $localizedStyle",
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
@@ -756,7 +762,7 @@ fun VoiceEngineScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Selected voice",
+                                contentDescription = strings.activeBadge,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -777,6 +783,7 @@ fun SecretSettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
     var showAgeStep1 by remember { mutableStateOf(false) }
     var showAgeStep2 by remember { mutableStateOf(false) }
     var ageCheck1 by remember { mutableStateOf(false) }
@@ -810,9 +817,9 @@ fun SecretSettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
-                            Text("Girlfriend / Companion Mode", style = MaterialTheme.typography.titleMedium)
+                            Text(strings.companionSettingsTitle, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "${settings.assistantName} kitni kareeb hai — sab levels free hain",
+                                text = strings.companionSubHeader(settings.assistantName),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -852,10 +859,10 @@ fun SecretSettingsScreen(
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(level.title, style = MaterialTheme.typography.titleMedium)
+                                    Text(strings.companionTitle(level), style = MaterialTheme.typography.titleMedium)
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = level.summary,
+                                        text = strings.companionSummary(level),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -864,7 +871,7 @@ fun SecretSettingsScreen(
                                 if (selected) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Selected",
+                                        contentDescription = strings.activeBadge,
                                         tint = MaterialTheme.colorScheme.primary
                                     )
                                 } else {
@@ -886,7 +893,7 @@ fun SecretSettingsScreen(
                     }
 
                     Text(
-                        text = "Agli baatcheet me turant apply hota hai. Awaaz se nahi badal sakte.",
+                        text = strings.companionImmediateNote,
                         style = MaterialTheme.typography.labelMedium,
                         color = mayaColors.successAccent
                     )
@@ -907,9 +914,9 @@ fun SecretSettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Column {
-                                Text("Custom Companion Setup", style = MaterialTheme.typography.titleMedium)
+                                Text(strings.companionCustomDialogTitle, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    text = "User-এর নাম, সম্পর্ক এবং বিস্তারিত Custom Description লেখো — Chat ও Live Call দুটোতেই এটি চালু হবে।",
+                                    text = strings.companionSummary(CompanionLevel.CUSTOM),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -919,8 +926,8 @@ fun SecretSettingsScreen(
                         OutlinedTextField(
                             value = customUserName,
                             onValueChange = { customUserName = it },
-                            label = { Text("User-এর নাম ({userName})") },
-                            placeholder = { Text("তোমার নাম লেখো") },
+                            label = { Text(strings.companionCustomNameLabel) },
+                            placeholder = { Text(strings.defaultUserName) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -931,8 +938,8 @@ fun SecretSettingsScreen(
                         OutlinedTextField(
                             value = customRelationship,
                             onValueChange = { customRelationship = it },
-                            label = { Text("তোমার সাথে সম্পর্ক ({relationship})") },
-                            placeholder = { Text("যেমন: প্রেমিকা, বউ, বেস্ট ফ্রেন্ড, কঠোর বস...") },
+                            label = { Text(strings.companionCustomRelLabel) },
+                            placeholder = { Text(strings.companionCustomRelPlaceholder) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
@@ -943,8 +950,8 @@ fun SecretSettingsScreen(
                         OutlinedTextField(
                             value = customDescription,
                             onValueChange = { customDescription = it },
-                            label = { Text("Custom Description (বিস্তারিত চরিত্র ও আচরণ)") },
-                            placeholder = { Text("ওর স্বভাব, কথা বলার ধরন, আবেগ, আচরণ ও রিঅ্যাকশন যেভাবে চাও সেভাবে বিস্তারিত লেখো...") },
+                            label = { Text(strings.companionCustomDescLabel) },
+                            placeholder = { Text(strings.companionCustomDescPlaceholder) },
                             minLines = 6,
                             maxLines = 14,
                             shape = RoundedCornerShape(14.dp),
@@ -969,13 +976,13 @@ fun SecretSettingsScreen(
                         ) {
                             Icon(Icons.Default.Check, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Custom Mode Save করো")
+                            Text(strings.companionCustomSaveButton)
                         }
                     }
                 }
             }
 
-            // Har level me kya allowed hai + Minor protection
+            // Companion policy + Minor protection
             FrostedCard(cornerRadius = 22.dp) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -984,10 +991,10 @@ fun SecretSettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Har level me kya allowed hai", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.companionAllowedTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     Text(
-                        text = stringResource(R.string.companion_rule_summary),
+                        text = strings.companionAllowedBody,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1001,7 +1008,7 @@ fun SecretSettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = stringResource(R.string.companion_minor_rule),
+                            text = "${strings.companionPrivacyLine} ${strings.companionMinorRule}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -1016,16 +1023,16 @@ fun SecretSettingsScreen(
     if (showAgeStep1) {
         AlertDialog(
             onDismissRequest = { showAgeStep1 = false },
-            title = { Text("Age Confirmation (1/2)") },
+            title = { Text(strings.ageConfirm1Title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Intense (18+) mode sirf adults ke liye hai. Koi pornographic language ya explicit acts nahi hote, aur Google safety filter active rehta hai.")
+                    Text(strings.ageConfirm1Body)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { ageCheck1 = !ageCheck1 }
                     ) {
                         Checkbox(checked = ageCheck1, onCheckedChange = { ageCheck1 = it })
-                        Text("Main confirm karta/karti hoon ki meri umar 18+ hai.", style = MaterialTheme.typography.bodySmall)
+                        Text(strings.ageConfirm1Btn, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -1037,11 +1044,11 @@ fun SecretSettingsScreen(
                         showAgeStep2 = true
                     }
                 ) {
-                    Text("Aage badho")
+                    Text(strings.setupNextButton)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAgeStep1 = false }) { Text("Cancel") }
+                TextButton(onClick = { showAgeStep1 = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -1049,16 +1056,16 @@ fun SecretSettingsScreen(
     if (showAgeStep2) {
         AlertDialog(
             onDismissRequest = { showAgeStep2 = false },
-            title = { Text("Final Confirmation (2/2)") },
+            title = { Text(strings.ageConfirm2Title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Kya aap sach me Intense (18+) romantic mode chalu karna chahte hain? Agar kabhi under-18 baatein detect hoti hain, mode apne aap Friendly pe aa jayega.")
+                    Text(strings.ageConfirm2Body)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.clickable { ageCheck2 = !ageCheck2 }
                     ) {
                         Checkbox(checked = ageCheck2, onCheckedChange = { ageCheck2 = it })
-                        Text("Haan, rules samajh ke enable karo.", style = MaterialTheme.typography.bodySmall)
+                        Text(strings.ageConfirm2Btn, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
@@ -1070,11 +1077,11 @@ fun SecretSettingsScreen(
                         onSelectCompanionLevel(CompanionLevel.INTENSE_18_PLUS, true)
                     }
                 ) {
-                    Text("Activate Intense (18+)")
+                    Text(strings.ageConfirm2Btn)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAgeStep2 = false }) { Text("Cancel") }
+                TextButton(onClick = { showAgeStep2 = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -1091,6 +1098,7 @@ fun PrivacyAppLockScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalMayaStrings.current
     var pinInput by remember { mutableStateOf(settings.appLockPin) }
     var pinError by remember { mutableStateOf<String?>(null) }
     val biometricReady = remember(context) {
@@ -1146,12 +1154,12 @@ fun PrivacyAppLockScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("App Lock (4-digit PIN)", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.appLockPinTitle, style = MaterialTheme.typography.titleMedium)
                     }
                     OutlinedTextField(
                         value = pinInput,
                         onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinInput = it },
-                        label = { Text("4-digit PIN") },
+                        label = { Text(strings.appLockPinLabel) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
@@ -1167,12 +1175,12 @@ fun PrivacyAppLockScreen(
                                     pinError = null
                                     onSetAppLock(true, pinInput)
                                 } else {
-                                    pinError = "Please enter a 4-digit PIN."
+                                    pinError = strings.appLockPinError
                                 }
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (settings.appLockEnabled) "Update PIN" else "Enable Lock")
+                            Text(if (settings.appLockEnabled) strings.appLockUpdatePin else strings.appLockEnable)
                         }
                         if (settings.appLockEnabled) {
                             OutlinedButton(
@@ -1182,7 +1190,7 @@ fun PrivacyAppLockScreen(
                                 },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Turn Off")
+                                Text(strings.appLockTurnOff)
                             }
                         }
                     }
@@ -1196,12 +1204,12 @@ fun PrivacyAppLockScreen(
                         Icon(Icons.Default.Fingerprint, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Fingerprint Unlock", style = MaterialTheme.typography.titleSmall)
+                            Text(strings.biometricTitle, style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = if (biometricReady) {
-                                    "PIN lock active hone par fingerprint se unlock karo"
+                                    strings.biometricReadySub
                                 } else {
-                                    "Is device par biometric enrolled nahi hai"
+                                    strings.biometricNotReadySub
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1227,9 +1235,9 @@ fun PrivacyAppLockScreen(
                     Icon(Icons.Default.BatterySaver, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Battery saver", style = MaterialTheme.typography.titleMedium)
+                        Text(strings.batterySaverTitle, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            text = "Maya chalte waqt orb animations aur battery usage kam rakho",
+                            text = strings.batterySaverSub,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1244,7 +1252,7 @@ fun PrivacyAppLockScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Data Backup & Restore", style = MaterialTheme.typography.titleMedium)
+                    Text(strings.backupDataTitle, style = MaterialTheme.typography.titleMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = { exportLauncher.launch("maya_backup.json") },
@@ -1252,7 +1260,7 @@ fun PrivacyAppLockScreen(
                         ) {
                             Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export")
+                            Text(strings.backupExportButton)
                         }
                         OutlinedButton(
                             onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
@@ -1260,7 +1268,7 @@ fun PrivacyAppLockScreen(
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Restore")
+                            Text(strings.backupImportButton)
                         }
                     }
                 }
@@ -1272,10 +1280,10 @@ fun PrivacyAppLockScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Device Permissions", style = MaterialTheme.typography.titleMedium)
-                    PermissionStatusRow("Microphone (Voice Chat)", micGranted)
-                    PermissionStatusRow("Camera (Scan)", camGranted)
-                    PermissionStatusRow("Approximate Location (Weather)", locGranted)
+                    Text(strings.devicePermissionsTitle, style = MaterialTheme.typography.titleMedium)
+                    PermissionStatusRow(strings.permMicLabel, micGranted)
+                    PermissionStatusRow(strings.permCamLabel, camGranted)
+                    PermissionStatusRow(strings.permLocLabel, locGranted)
                     Button(
                         onClick = {
                             permissionLauncher.launch(
@@ -1288,7 +1296,7 @@ fun PrivacyAppLockScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Grant Permissions")
+                        Text(strings.grantPermissionsButton)
                     }
                 }
             }
@@ -1301,6 +1309,7 @@ fun PrivacyAppLockScreen(
 @Composable
 private fun PermissionStatusRow(label: String, granted: Boolean) {
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1325,7 +1334,7 @@ private fun PermissionStatusRow(label: String, granted: Boolean) {
                     Spacer(modifier = Modifier.width(4.dp))
                 }
                 Text(
-                    text = if (granted) "Allowed" else "Baaki hai",
+                    text = if (granted) strings.setupEnabledBadge else strings.setupPendingBadge,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (granted) mayaColors.successAccent else mayaColors.warningAccent
                 )

@@ -16,7 +16,9 @@ import com.example.data.ai.AiStreamEvent
 import com.example.data.ai.FirebaseAiRepository
 import com.example.data.ai.GeminiLiveCallManager
 import com.example.data.ai.LiveCallUiState
+import com.example.data.ai.RecordedSample
 import com.example.data.ai.VoiceSpeaker
+import com.example.data.ai.VoiceStudioRepository
 import com.example.data.backup.BackupManager
 import com.example.data.connectors.ConnectorsRepository
 import com.example.data.connectors.GitHubRepoSummary
@@ -36,14 +38,20 @@ import com.example.data.weather.WeatherRepository
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
 import com.example.model.CompanionLevel
+import com.example.model.CustomVoiceRecord
+import com.example.model.DialogueTurn
 import com.example.model.MusicAppChoice
+import com.example.model.StudioVoiceOption
 import com.example.model.SubAgentRole
 import com.example.model.UserGender
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
+import com.example.model.VoiceEmotionPreset
 import com.example.model.VoiceEngineMode
+import com.example.model.VoiceGenderTag
 import com.example.model.VoiceProfile
 import com.example.model.WeatherSummary
+import com.example.ui.i18n.mayaStringsFor
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -90,6 +98,7 @@ class MayaViewModel(
     private val phoneController = PhoneController(appContext)
     private val connectorsRepo = ConnectorsRepository()
     private val liveCallManager = GeminiLiveCallManager(appContext, phoneController, useFirebaseAiLogic)
+    private val voiceStudioRepo = VoiceStudioRepository(appContext, useFirebaseAiLogic)
     private val keyVerifyClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
@@ -128,7 +137,8 @@ class MayaViewModel(
             customRelationship = remoteProfile.customRelationship.ifBlank { localPrefs.customRelationship },
             customDescription = remoteProfile.customDescription.ifBlank { localPrefs.customDescription }
         ) ?: localPrefs
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
+    }.onEach { phoneController.language = it.language }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
 
     val chatMessages: StateFlow<List<ChatMessageDoc>> = firestoreRepo.observeChats(currentUserId)
         .catch { err ->
@@ -221,6 +231,42 @@ class MayaViewModel(
     private val _selectedImageUriForChat = MutableStateFlow<String?>(null)
     val selectedImageUriForChat: StateFlow<String?> = _selectedImageUriForChat.asStateFlow()
 
+    // Voice Studio state flows
+    val customVoices: StateFlow<List<CustomVoiceRecord>> = prefsRepo.customVoicesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val isStudioPlaying: StateFlow<Boolean> = voiceStudioRepo.isPlaying
+
+    private val _isStudioGenerating = MutableStateFlow(false)
+    val isStudioGenerating: StateFlow<Boolean> = _isStudioGenerating.asStateFlow()
+
+    private val _isStudioCreatingVoice = MutableStateFlow(false)
+    val isStudioCreatingVoice: StateFlow<Boolean> = _isStudioCreatingVoice.asStateFlow()
+
+    private val _studioAudioBytes = MutableStateFlow<ByteArray?>(null)
+    val studioAudioBytes: StateFlow<ByteArray?> = _studioAudioBytes.asStateFlow()
+
+    private val _studioAudioTitle = MutableStateFlow("")
+    val studioAudioTitle: StateFlow<String> = _studioAudioTitle.asStateFlow()
+
+    private val _studioError = MutableStateFlow<String?>(null)
+    val studioError: StateFlow<String?> = _studioError.asStateFlow()
+
+    private val _isRecordingSample = MutableStateFlow(false)
+    val isRecordingSample: StateFlow<Boolean> = _isRecordingSample.asStateFlow()
+
+    private val _isRecordingConsent = MutableStateFlow(false)
+    val isRecordingConsent: StateFlow<Boolean> = _isRecordingConsent.asStateFlow()
+
+    private val _recordSeconds = MutableStateFlow(0)
+    val recordSeconds: StateFlow<Int> = _recordSeconds.asStateFlow()
+
+    private val _cloneSampleAudio = MutableStateFlow<RecordedSample?>(null)
+    val cloneSampleAudio: StateFlow<RecordedSample?> = _cloneSampleAudio.asStateFlow()
+
+    private val _cloneConsentAudio = MutableStateFlow<RecordedSample?>(null)
+    val cloneConsentAudio: StateFlow<RecordedSample?> = _cloneConsentAudio.asStateFlow()
+
     init {
         viewModelScope.launch {
             val local = prefsRepo.settingsFlow.first()
@@ -235,9 +281,11 @@ class MayaViewModel(
     }
 
     suspend fun verifyAndSaveGeminiApiKey(rawKey: String): Result<String> {
+        val lang = settings.value.language
+        val strings = mayaStringsFor(lang)
         val cleanKey = rawKey.trim()
         if (cleanKey.length < 20) {
-            return Result.failure(IllegalArgumentException("সঠিক Gemini API Key পেস্ট করুন।"))
+            return Result.failure(IllegalArgumentException(strings.setupInvalidKeyError))
         }
         return withContext(Dispatchers.IO) {
             try {
@@ -251,7 +299,7 @@ class MayaViewModel(
                         Result.success(cleanKey)
                     } else if (resp.code in listOf(400, 401, 403)) {
                         Result.failure(
-                            IllegalArgumentException("API Key সঠিক নয় (Code ${resp.code})। উপরে বাটন থেকে নতুন Key তৈরি করে দিন।")
+                            IllegalArgumentException("${strings.setupInvalidKeyError} (${resp.code})")
                         )
                     } else {
                         prefsRepo.setGeminiApiKey(cleanKey)
@@ -261,9 +309,12 @@ class MayaViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Result.failure(
-                    IllegalArgumentException("নেটওয়ার্ক চেক করে আবার চেষ্টা করুন (${e.localizedMessage ?: "offline"})।")
-                )
+                val offlineMsg = when (lang) {
+                    AppLanguage.BANGLA -> "নেটওয়ার্ক চেক করে আবার চেষ্টা করুন (${e.localizedMessage ?: "offline"})।"
+                    AppLanguage.HINDI -> "नेटवर्क जांचकर पुनः प्रयास करें (${e.localizedMessage ?: "offline"})।"
+                    AppLanguage.ENGLISH -> "Check your network connection and try again (${e.localizedMessage ?: "offline"})."
+                }
+                Result.failure(IllegalArgumentException(offlineMsg))
             }
         }
     }
@@ -292,7 +343,12 @@ class MayaViewModel(
         val prompt = rawPrompt.trim()
         val imageUri = _selectedImageUriForChat.value
         if (prompt.isBlank() && imageUri == null) return
-        val effectivePrompt = prompt.ifBlank { "Is photo ke baare me batao." }
+        val defaultPhotoPrompt = when (settings.value.language) {
+            AppLanguage.BANGLA -> "এই ছবিটি সম্পর্কে বিস্তারিত বলো।"
+            AppLanguage.HINDI -> "इस तस्वीर के बारे में विस्तार से बताओ।"
+            AppLanguage.ENGLISH -> "Tell me about this photo."
+        }
+        val effectivePrompt = prompt.ifBlank { defaultPhotoPrompt }
         _selectedImageUriForChat.value = null
 
         viewModelScope.launch {
@@ -472,10 +528,12 @@ class MayaViewModel(
 
     fun previewVoice(profile: VoiceProfile) {
         val current = settings.value
+        val strings = mayaStringsFor(current.language)
+        val styleLabel = strings.voiceStyleLabel(profile.id)
         val sample = when (current.language) {
-            AppLanguage.BANGLA -> "নমস্কার ${current.userName}, আমি ${current.assistantName} — ${profile.styleLabel} কণ্ঠে কথা বলছি।"
-            AppLanguage.HINGLISH, AppLanguage.HINDI -> "Namaste ${current.userName}, main ${current.assistantName} hoon — ${profile.styleLabel} awaaz me."
-            else -> "Hello ${current.userName}, this is ${current.assistantName} speaking in ${profile.styleLabel} voice style."
+            AppLanguage.BANGLA -> "নমস্কার ${current.userName}, আমি ${current.assistantName} — $styleLabel কণ্ঠে কথা বলছি।"
+            AppLanguage.HINDI -> "नमस्ते ${current.userName}, मैं ${current.assistantName} हूँ — $styleLabel आवाज़ में बात कर रही हूँ।"
+            AppLanguage.ENGLISH -> "Hello ${current.userName}, this is ${current.assistantName} speaking in $styleLabel voice style."
         }
         voiceSpeaker.speak(
             text = sample,
@@ -592,14 +650,15 @@ class MayaViewModel(
         favoriteSong: String,
         geminiApiKey: String = ""
     ) {
-        val cleanName = userName.trim().ifBlank { "dost" }.take(50)
+        val strings = mayaStringsFor(settings.value.language)
+        val cleanName = userName.trim().ifBlank { strings.defaultUserName }.take(50)
         val cleanPhone = phoneNumber.trim().take(30)
         val cleanSong = favoriteSong.trim().take(100)
         val cleanKey = geminiApiKey.trim()
         viewModelScope.launch {
             prefsRepo.updatePersonal(cleanName, gender, cleanPhone, musicApp, cleanSong, cleanKey)
             if (!useFirebaseAiLogic) {
-                _statusMessage.value = "Personal details saved on device!"
+                _statusMessage.value = strings.msgPersonalSavedLocal
                 return@launch
             }
             firestoreRepo.updateProfileFields(
@@ -612,9 +671,9 @@ class MayaViewModel(
                     "favoriteSong" to cleanSong
                 )
             ).onSuccess {
-                _statusMessage.value = "Personal details synced to cloud!"
+                _statusMessage.value = strings.msgPersonalSyncedCloud
             }.onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Saved locally; cloud sync failed."
+                _statusMessage.value = it.localizedMessage ?: strings.msgPersonalLocalCloudFail
             }
         }
     }
@@ -626,6 +685,8 @@ class MayaViewModel(
         autoMemoryEnabled: Boolean
     ) {
         val cleanAssistant = assistantName.trim().ifBlank { "Maya" }.take(40)
+        val strings = mayaStringsFor(language)
+        phoneController.language = language
         viewModelScope.launch {
             prefsRepo.updateAssistantIdentity(cleanAssistant, persona, language, autoMemoryEnabled)
             firestoreRepo.updateProfileFields(
@@ -637,9 +698,9 @@ class MayaViewModel(
                     "autoMemoryEnabled" to autoMemoryEnabled
                 )
             ).onSuccess {
-                _statusMessage.value = "Assistant settings synced!"
+                _statusMessage.value = strings.msgAssistantSynced
             }.onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to sync settings."
+                _statusMessage.value = it.localizedMessage ?: strings.msgSettingsSyncFail
             }
         }
     }
@@ -658,6 +719,7 @@ class MayaViewModel(
     }
 
     fun selectCompanionLevel(level: CompanionLevel, ageConfirmed: Boolean) {
+        val strings = mayaStringsFor(settings.value.language)
         viewModelScope.launch {
             prefsRepo.setCompanionLevel(level, ageConfirmed)
             firestoreRepo.updateProfileFields(
@@ -667,9 +729,9 @@ class MayaViewModel(
                     "intenseAgeConfirmed" to ageConfirmed
                 )
             ).onSuccess {
-                _statusMessage.value = "Companion mode set to ${level.title}"
+                _statusMessage.value = strings.msgCompanionUpdated(strings.companionTitle(level))
             }.onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to update companion mode."
+                _statusMessage.value = it.localizedMessage ?: strings.msgSettingsSyncFail
             }
         }
     }
@@ -679,6 +741,7 @@ class MayaViewModel(
         relationship: String,
         description: String
     ) {
+        val strings = mayaStringsFor(settings.value.language)
         val cleanName = userName.trim().ifBlank { settings.value.userName }
         val cleanRel = relationship.trim()
         val cleanDesc = description.trim()
@@ -693,9 +756,9 @@ class MayaViewModel(
                     "customDescription" to cleanDesc
                 )
             ).onSuccess {
-                _statusMessage.value = "Custom Mode save ho gaya!"
+                _statusMessage.value = strings.msgCustomSaved
             }.onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to save Custom Mode."
+                _statusMessage.value = it.localizedMessage ?: strings.msgCustomSaveFail
             }
         }
     }
@@ -712,10 +775,11 @@ class MayaViewModel(
     }
 
     fun setAppLock(enabled: Boolean, pin: String) {
+        val strings = mayaStringsFor(settings.value.language)
         viewModelScope.launch {
             prefsRepo.setAppLock(enabled, pin)
             if (!enabled) _isUnlocked.value = true
-            _statusMessage.value = if (enabled) "PIN App Lock enabled" else "App Lock disabled"
+            _statusMessage.value = if (enabled) strings.msgPinEnabled else strings.msgPinDisabled
         }
     }
 
@@ -726,9 +790,10 @@ class MayaViewModel(
     }
 
     fun setBiometricLock(enabled: Boolean) {
+        val strings = mayaStringsFor(settings.value.language)
         viewModelScope.launch {
             prefsRepo.setBiometricLock(enabled)
-            _statusMessage.value = if (enabled) "Fingerprint unlock enabled" else "Fingerprint unlock disabled"
+            _statusMessage.value = if (enabled) strings.msgFingerprintEnabled else strings.msgFingerprintDisabled
         }
     }
 
@@ -739,8 +804,11 @@ class MayaViewModel(
     // Live Hands-Free Call (Gemini Live API)
     fun startLiveCall() {
         stopSpeaking()
+        val current = settings.value
+        val strings = mayaStringsFor(current.language)
+        phoneController.language = current.language
         liveCallManager.startCall(
-            settings = settings.value,
+            settings = current,
             memories = memories.value,
             rules = rules.value,
             onSaveMemory = { memo -> addMemory("learned", memo) },
@@ -748,9 +816,9 @@ class MayaViewModel(
                 addJournalEntry(
                     title = title,
                     content = body,
-                    moodLabel = "Voice Note",
+                    moodLabel = strings.navVoiceSpeakWith(current.assistantName),
                     moodEmoji = "🎙️",
-                    moodSubtext = "Live Call se"
+                    moodSubtext = strings.liveSpeaking(current.assistantName)
                 )
             }
         )
@@ -760,7 +828,7 @@ class MayaViewModel(
     fun toggleLiveSpeaker() = liveCallManager.toggleSpeakerphone()
     fun toggleLiveScreenShare() {
         if (!liveCallManager.toggleScreenShare()) {
-            _statusMessage.value = "Screen Share ke liye Settings -> Permissions me Accessibility service ON karein."
+            _statusMessage.value = mayaStringsFor(settings.value.language).msgScreenShareNeedsAccess
         }
     }
     fun setAppInForeground(inForeground: Boolean) = liveCallManager.setAppForegroundState(inForeground)
@@ -769,10 +837,11 @@ class MayaViewModel(
     // Skills & Sub-Agents
     fun addCustomSkill(title: String, category: String, description: String, promptTemplate: String) {
         if (title.isBlank() || promptTemplate.isBlank()) return
+        val strings = mayaStringsFor(settings.value.language)
         viewModelScope.launch {
             firestoreRepo.addSkill(currentUserId, title, category, description, promptTemplate)
-                .onSuccess { _statusMessage.value = "Skill saved to cloud!" }
-                .onFailure { _statusMessage.value = it.localizedMessage ?: "Failed to save skill." }
+                .onSuccess { _statusMessage.value = strings.msgSkillSaved }
+                .onFailure { _statusMessage.value = it.localizedMessage ?: strings.msgSettingsSyncFail }
         }
     }
 
@@ -784,9 +853,10 @@ class MayaViewModel(
     }
 
     fun selectSubAgent(role: SubAgentRole) {
+        val strings = mayaStringsFor(settings.value.language)
         viewModelScope.launch {
             prefsRepo.setActiveSubAgent(role.id)
-            _statusMessage.value = "Sub-agent active: ${role.title}"
+            _statusMessage.value = strings.msgSubAgentActive(strings.subAgentTitle(role))
         }
     }
 
@@ -872,12 +942,14 @@ class MayaViewModel(
 
     // Connectors: Live GitHub & Telegram Bot
     fun fetchGitHubRepos(username: String, token: String = "") {
+        val lang = settings.value.language
+        val strings = mayaStringsFor(lang)
         viewModelScope.launch {
             _isFetchingRepos.value = true
-            connectorsRepo.fetchGitHubRepos(username, token)
+            connectorsRepo.fetchGitHubRepos(username, token, lang)
                 .onSuccess { list ->
                     _githubRepos.value = list
-                    _statusMessage.value = if (list.isEmpty()) "No public repos found for $username." else "Loaded ${list.size} GitHub repositories."
+                    _statusMessage.value = if (list.isEmpty()) strings.msgNoReposFound(username) else strings.msgReposLoaded(list.size)
                 }
                 .onFailure { err ->
                     _statusMessage.value = err.localizedMessage ?: "Failed to load GitHub repos."
@@ -887,8 +959,9 @@ class MayaViewModel(
     }
 
     fun sendTelegramMessage(botToken: String, chatId: String, message: String) {
+        val lang = settings.value.language
         viewModelScope.launch {
-            connectorsRepo.sendTelegramBotMessage(botToken, chatId, message)
+            connectorsRepo.sendTelegramBotMessage(botToken, chatId, message, lang)
                 .onSuccess { _statusMessage.value = it }
                 .onFailure { _statusMessage.value = it.localizedMessage ?: "Telegram send failed." }
         }
@@ -896,6 +969,7 @@ class MayaViewModel(
 
     // Backup & Restore via SAF
     fun exportBackupToUri(uri: Uri) {
+        val strings = mayaStringsFor(settings.value.language)
         viewModelScope.launch {
             try {
                 val json = backupManager.exportJson(
@@ -907,7 +981,7 @@ class MayaViewModel(
                 appContext.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(json.toByteArray(Charsets.UTF_8))
                 }
-                _statusMessage.value = "Backup exported successfully!"
+                _statusMessage.value = strings.msgBackupExported
             } catch (e: Exception) {
                 _statusMessage.value = e.localizedMessage ?: "Backup export failed."
             }
@@ -915,6 +989,7 @@ class MayaViewModel(
     }
 
     fun importBackupFromUri(uri: Uri) {
+        val strings = mayaStringsFor(settings.value.language)
         viewModelScope.launch {
             try {
                 val text = appContext.contentResolver.openInputStream(uri)?.use { input ->
@@ -922,7 +997,7 @@ class MayaViewModel(
                 } ?: ""
                 val result = backupManager.importJson(currentUserId, text)
                 result.onSuccess { count ->
-                    _statusMessage.value = "Restored $count items to your cloud account!"
+                    _statusMessage.value = strings.msgBackupRestored(count)
                 }.onFailure { err ->
                     _statusMessage.value = err.localizedMessage ?: "Restore failed."
                 }
@@ -947,9 +1022,258 @@ class MayaViewModel(
         return Intent(Intent.ACTION_VIEW, Uri.parse(url))
     }
 
+    // --- Gemini Voice Studio (Single TTS, Boy+Girl Dialogue, Voice Cloning/Design) ---
+    fun clearStudioError() {
+        _studioError.value = null
+    }
+
+    fun generateSingleStudioVoice(
+        text: String,
+        voice: StudioVoiceOption,
+        emotion: VoiceEmotionPreset
+    ) {
+        val current = settings.value
+        val strings = mayaStringsFor(current.language)
+        if (text.isBlank()) {
+            _studioError.value = strings.voiceStudioEmptyTextErr
+            return
+        }
+        viewModelScope.launch {
+            voiceStudioRepo.stopPlayback()
+            _studioError.value = null
+            _isStudioGenerating.value = true
+            voiceStudioRepo.generateSingleVoiceWav(
+                text = text,
+                voice = voice,
+                emotion = emotion,
+                language = current.language,
+                apiKey = current.geminiApiKey
+            ).onSuccess { wav ->
+                _studioAudioBytes.value = wav
+                _studioAudioTitle.value = "${voice.displayName}_${emotion.id}"
+                voiceStudioRepo.playWavBytes(wav, onError = { _studioError.value = it })
+            }.onFailure { err ->
+                _studioError.value = err.localizedMessage ?: "Voice generation failed."
+            }
+            _isStudioGenerating.value = false
+        }
+    }
+
+    fun generateDialogueStudioVoice(
+        turns: List<DialogueTurn>,
+        boyVoice: StudioVoiceOption,
+        girlVoice: StudioVoiceOption,
+        emotion: VoiceEmotionPreset
+    ) {
+        val current = settings.value
+        val strings = mayaStringsFor(current.language)
+        if (turns.none { it.text.isNotBlank() }) {
+            _studioError.value = strings.voiceStudioEmptyTextErr
+            return
+        }
+        viewModelScope.launch {
+            voiceStudioRepo.stopPlayback()
+            _studioError.value = null
+            _isStudioGenerating.value = true
+            voiceStudioRepo.generateDialogueWav(
+                turns = turns,
+                boyVoice = boyVoice,
+                girlVoice = girlVoice,
+                emotion = emotion,
+                language = current.language,
+                apiKey = current.geminiApiKey
+            ).onSuccess { wav ->
+                _studioAudioBytes.value = wav
+                _studioAudioTitle.value = "${boyVoice.displayName}_${girlVoice.displayName}_dialogue"
+                voiceStudioRepo.playWavBytes(wav, onError = { _studioError.value = it })
+            }.onFailure { err ->
+                _studioError.value = err.localizedMessage ?: "Dialogue generation failed."
+            }
+            _isStudioGenerating.value = false
+        }
+    }
+
+    fun togglePlayStudioAudio() {
+        val bytes = _studioAudioBytes.value ?: return
+        if (isStudioPlaying.value) {
+            voiceStudioRepo.stopPlayback()
+        } else {
+            viewModelScope.launch {
+                voiceStudioRepo.playWavBytes(bytes, onError = { _studioError.value = it })
+            }
+        }
+    }
+
+    fun stopStudioAudio() {
+        voiceStudioRepo.stopPlayback()
+    }
+
+    fun downloadStudioAudio() {
+        val bytes = _studioAudioBytes.value ?: return
+        val strings = mayaStringsFor(settings.value.language)
+        viewModelScope.launch {
+            voiceStudioRepo.saveWavToDownloads(bytes, _studioAudioTitle.value)
+                .onSuccess { path ->
+                    _statusMessage.value = strings.voiceStudioSavedToDownloads(path)
+                }
+                .onFailure { err ->
+                    _studioError.value = err.localizedMessage ?: "Download failed."
+                }
+        }
+    }
+
+    fun shareStudioAudio(context: Context) {
+        val bytes = _studioAudioBytes.value ?: return
+        val strings = mayaStringsFor(settings.value.language)
+        viewModelScope.launch {
+            voiceStudioRepo.buildShareAudioIntent(bytes, _studioAudioTitle.value.ifBlank { strings.voiceStudioTitle })
+                .onSuccess { intent ->
+                    runCatching {
+                        val chooser = Intent.createChooser(intent, strings.shareLabel).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(chooser)
+                    }.onFailure { err ->
+                        _studioError.value = err.localizedMessage ?: "Share failed."
+                    }
+                }
+                .onFailure { err ->
+                    _studioError.value = err.localizedMessage ?: "Share failed."
+                }
+        }
+    }
+
+    fun startCloneSampleRecording() {
+        val strings = mayaStringsFor(settings.value.language)
+        _studioError.value = null
+        if (_isRecordingConsent.value) stopCloneConsentRecording()
+        _recordSeconds.value = 0
+        val ok = voiceStudioRepo.startMicRecording(viewModelScope) { sec ->
+            _recordSeconds.value = sec
+        }
+        if (ok) {
+            _isRecordingSample.value = true
+        } else {
+            _studioError.value = strings.voiceStudioMicPermRequired
+        }
+    }
+
+    fun stopCloneSampleRecording() {
+        _isRecordingSample.value = false
+        val sample = voiceStudioRepo.stopMicRecording(discard = false)
+        if (sample != null) {
+            _cloneSampleAudio.value = sample
+        }
+    }
+
+    fun startCloneConsentRecording() {
+        val strings = mayaStringsFor(settings.value.language)
+        _studioError.value = null
+        if (_isRecordingSample.value) stopCloneSampleRecording()
+        _recordSeconds.value = 0
+        val ok = voiceStudioRepo.startMicRecording(viewModelScope) { sec ->
+            _recordSeconds.value = sec
+        }
+        if (ok) {
+            _isRecordingConsent.value = true
+        } else {
+            _studioError.value = strings.voiceStudioMicPermRequired
+        }
+    }
+
+    fun stopCloneConsentRecording() {
+        _isRecordingConsent.value = false
+        val sample = voiceStudioRepo.stopMicRecording(discard = false)
+        if (sample != null) {
+            _cloneConsentAudio.value = sample
+        }
+    }
+
+    fun importCloneSampleUri(uri: Uri) {
+        viewModelScope.launch {
+            _studioError.value = null
+            voiceStudioRepo.loadAudioSampleFromUri(uri)
+                .onSuccess { _cloneSampleAudio.value = it }
+                .onFailure { _studioError.value = it.localizedMessage ?: "Could not load audio file." }
+        }
+    }
+
+    fun createClonedVoice(displayName: String, gender: VoiceGenderTag) {
+        val current = settings.value
+        val strings = mayaStringsFor(current.language)
+        if (displayName.isBlank()) {
+            _studioError.value = strings.voiceStudioMissingCloneNameErr
+            return
+        }
+        val sample = _cloneSampleAudio.value
+        val consent = _cloneConsentAudio.value
+        if (sample == null || consent == null) {
+            _studioError.value = strings.voiceStudioMissingSamplesErr
+            return
+        }
+        viewModelScope.launch {
+            _studioError.value = null
+            _isStudioCreatingVoice.value = true
+            voiceStudioRepo.createReplicatedVoice(
+                apiKey = current.geminiApiKey,
+                displayName = displayName,
+                gender = gender,
+                language = current.language,
+                sourceAudio = sample,
+                consentAudio = consent
+            ).onSuccess { record ->
+                prefsRepo.addCustomVoice(record)
+                _cloneSampleAudio.value = null
+                _cloneConsentAudio.value = null
+                _statusMessage.value = strings.voiceStudioVoiceCreatedMsg(record.displayName)
+            }.onFailure { err ->
+                _studioError.value = err.localizedMessage ?: "Voice cloning failed."
+            }
+            _isStudioCreatingVoice.value = false
+        }
+    }
+
+    fun createDesignedVoice(displayName: String, gender: VoiceGenderTag, prompt: String) {
+        val current = settings.value
+        val strings = mayaStringsFor(current.language)
+        if (displayName.isBlank()) {
+            _studioError.value = strings.voiceStudioMissingCloneNameErr
+            return
+        }
+        if (prompt.isBlank()) {
+            _studioError.value = strings.voiceStudioMissingPromptErr
+            return
+        }
+        viewModelScope.launch {
+            _studioError.value = null
+            _isStudioCreatingVoice.value = true
+            voiceStudioRepo.createPromptedVoice(
+                apiKey = current.geminiApiKey,
+                displayName = displayName,
+                gender = gender,
+                language = current.language,
+                descriptionPrompt = prompt
+            ).onSuccess { record ->
+                prefsRepo.addCustomVoice(record)
+                _statusMessage.value = strings.voiceStudioVoiceCreatedMsg(record.displayName)
+            }.onFailure { err ->
+                _studioError.value = err.localizedMessage ?: "Custom voice design failed."
+            }
+            _isStudioCreatingVoice.value = false
+        }
+    }
+
+    fun deleteCustomVoice(id: String) {
+        viewModelScope.launch {
+            prefsRepo.deleteCustomVoice(id)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         voiceSpeaker.shutdown()
+        voiceStudioRepo.stopPlayback()
+        voiceStudioRepo.stopMicRecording(discard = true)
         liveCallManager.endCall()
     }
 

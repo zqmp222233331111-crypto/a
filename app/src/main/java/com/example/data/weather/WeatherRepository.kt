@@ -81,10 +81,10 @@ class WeatherRepository {
         return try {
             val geo = geocodingApi.searchCity(city)
             val first = geo.results?.firstOrNull()
-                ?: return WeatherSummary(city = city, temperatureC = "—", condition = "Data nahi")
+                ?: return WeatherSummary(city = city, temperatureC = "—", condition = "No data")
             val forecast = forecastApi.getForecast(first.latitude, first.longitude)
             val current = forecast.current
-                ?: return WeatherSummary(city = first.name, temperatureC = "—", condition = "Data nahi")
+                ?: return WeatherSummary(city = first.name, temperatureC = "—", condition = "No data")
             WeatherSummary(
                 city = first.name,
                 temperatureC = "${current.temperature2m.roundToInt()}°C",

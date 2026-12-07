@@ -41,7 +41,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -52,6 +51,7 @@ import com.example.data.remote.NotificationDoc
 import com.example.ui.components.FirebaseAiNoticeBanner
 import com.example.ui.components.FrostedCard
 import com.example.ui.components.MayaAtmosphericBackground
+import com.example.ui.i18n.LocalMayaStrings
 
 @Composable
 fun NotificationsScreen(
@@ -59,6 +59,7 @@ fun NotificationsScreen(
     onMarkAllRead: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     LaunchedEffect(Unit) {
         onMarkAllRead()
     }
@@ -90,7 +91,7 @@ fun NotificationsScreen(
                             modifier = Modifier.size(40.dp)
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Koi nayi notification nahi hai.", style = MaterialTheme.typography.bodyMedium)
+                        Text(strings.notificationsEmpty, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             } else {
@@ -117,6 +118,7 @@ fun AboutPrivacyScreen(
     isPrivacyMode: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val strings = LocalMayaStrings.current
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -136,7 +138,7 @@ fun AboutPrivacyScreen(
                 ) {
                     Image(
                         painter = painterResource(R.drawable.img_maya_avatar_1796470729228),
-                        contentDescription = "Maya logo",
+                        contentDescription = strings.authAppTitle,
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape),
@@ -144,18 +146,15 @@ fun AboutPrivacyScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = if (isPrivacyMode) "Privacy Policy" else "Maya Free Edition",
+                        text = if (isPrivacyMode) strings.aboutPrivacyTitle else strings.authAppTitle,
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = if (isPrivacyMode) {
-                            stringResource(R.string.privacy_memory_rule) +
-                                "\n\n• Saare chats, journals, aur memories aapke private Google-authenticated cloud account me securely sync rehte hain.\n" +
-                                "• Backup & Restore se aap kabhi bhi apna JSON data export ya import kar sakte hain.\n" +
-                                "• Koi hidden background screen scraping ya unauthorized tracking nahi hai."
+                            "${strings.memoriesPrivacyRule}\n\n${strings.aboutSecurityBody}\n\n${strings.aboutCompanionPolicyBody}"
                         } else {
-                            "Maya ek complete free multilingual AI assistant hai jisme Continuous Live Call, Phone Control, Maya/Friday/Venom/Jarvis personas, 13 Voice profiles, Companion modes, Skills, Sub-agents, Connectors aur Vision Scan shamil hain."
+                            "${strings.aboutAppSubtitle}\n\n${strings.aboutModeNotice}\n\n${strings.aboutFreeNotice}"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -174,6 +173,7 @@ fun PinLockScreen(
     onVerifyPin: (String) -> Boolean,
     onBiometricSuccess: () -> Unit = {}
 ) {
+    val strings = LocalMayaStrings.current
     val context = LocalContext.current
     var pin by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -205,9 +205,9 @@ fun PinLockScreen(
             }
         )
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Unlock $assistantName")
-            .setSubtitle("Use your fingerprint to unlock")
-            .setNegativeButtonText("Use PIN")
+            .setTitle(strings.unlockTitle(assistantName))
+            .setSubtitle(strings.useFingerprintSub)
+            .setNegativeButtonText(strings.usePinBtn)
             .build()
         prompt.authenticate(info)
     }
@@ -240,9 +240,9 @@ fun PinLockScreen(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(44.dp)
                     )
-                    Text("$assistantName Locked", style = MaterialTheme.typography.headlineSmall)
+                    Text(strings.unlockTitle(assistantName), style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        text = if (canUseBiometric) "Fingerprint scan ya 4-digit PIN daalo" else "Apna 4-digit PIN daalo",
+                        text = strings.pinLockSubtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -254,6 +254,7 @@ fun PinLockScreen(
                                 errorMsg = null
                             }
                         },
+                        label = { Text(strings.pinLockEnterLabel) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
@@ -266,13 +267,13 @@ fun PinLockScreen(
                     }
                     Button(
                         onClick = {
-                            if (!onVerifyPin(pin)) errorMsg = "Galat PIN! Phir se try karo."
+                            if (!onVerifyPin(pin)) errorMsg = strings.pinLockWrongPin
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("pin_unlock_button")
                     ) {
-                        Text("Unlock")
+                        Text(strings.pinLockUnlockBtn)
                     }
                     if (canUseBiometric) {
                         OutlinedButton(
@@ -283,7 +284,7 @@ fun PinLockScreen(
                         ) {
                             Icon(Icons.Default.Fingerprint, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Fingerprint Unlock")
+                            Text(strings.pinLockFingerprintBtn)
                         }
                     }
                 }

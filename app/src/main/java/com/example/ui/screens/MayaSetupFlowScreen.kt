@@ -83,6 +83,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.components.FrostedCard
 import com.example.ui.components.MayaAtmosphericBackground
+import com.example.ui.i18n.LocalMayaStrings
 import kotlinx.coroutines.launch
 
 private const val GOOGLE_AI_STUDIO_KEY_URL = "https://aistudio.google.com/apikey"
@@ -160,6 +161,7 @@ private fun SetupStepApiKey(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val strings = LocalMayaStrings.current
 
     var keyInput by remember(initialApiKey) { mutableStateOf(initialApiKey) }
     var showKey by remember { mutableStateOf(false) }
@@ -170,7 +172,7 @@ private fun SetupStepApiKey(
         if (isSaving) return
         val candidate = keyInput.trim()
         if (candidate.isBlank()) {
-            errorMsg = "Apni Gemini key yahan daalo ya Paste karo dabao."
+            errorMsg = strings.setupEmptyKeyError
             return
         }
         errorMsg = null
@@ -179,7 +181,7 @@ private fun SetupStepApiKey(
             val res = onVerifyAndSaveKey(candidate)
             isSaving = false
             res.onSuccess { onAdvance() }
-                .onFailure { err -> errorMsg = err.localizedMessage ?: "API Key valid nahi hai." }
+                .onFailure { err -> errorMsg = err.localizedMessage ?: strings.setupInvalidKeyError }
         }
     }
 
@@ -191,22 +193,17 @@ private fun SetupStepApiKey(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Apni Gemini key daalo",
+                text = strings.setupStep1Title,
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "$assistantName ki awaaz aur dimaag Google ke Gemini par chalte hain. Key ke bina wo na tumhe sun sakti hai na jawab de sakti hai. Key free hai aur lagbhag ek minute lagta hai.",
+                text = strings.setupStep1Body(assistantName),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            val instructions = listOf(
-                "Neeche \"Free key lo\" dabao. Google AI Studio khulega.",
-                "Apne Google account se sign in karo.",
-                "\"Create API key\" dabao. Koi bhi project chuno. Phir \"Copy\" dabao.",
-                "$assistantName me wapas aao aur \"Paste karo\" dabao."
-            )
+            val instructions = strings.setupStep1Instructions(assistantName)
             instructions.forEachIndexed { idx, line ->
                 Row(verticalAlignment = Alignment.Top) {
                     Surface(
@@ -235,7 +232,7 @@ private fun SetupStepApiKey(
             Spacer(modifier = Modifier.height(4.dp))
 
             MayaWhitePillButton(
-                text = "Free key lo",
+                text = strings.setupFreeKeyButton,
                 icon = Icons.AutoMirrored.Filled.OpenInNew,
                 onClick = {
                     runCatching {
@@ -243,7 +240,7 @@ private fun SetupStepApiKey(
                             Intent(Intent.ACTION_VIEW, Uri.parse(GOOGLE_AI_STUDIO_KEY_URL))
                         )
                     }.onFailure {
-                        errorMsg = "Browser open nahi hua. Manually $GOOGLE_AI_STUDIO_KEY_URL kholen."
+                        errorMsg = strings.setupBrowserError(GOOGLE_AI_STUDIO_KEY_URL)
                     }
                 },
                 modifier = Modifier.testTag("create_api_key_button")
@@ -256,7 +253,7 @@ private fun SetupStepApiKey(
                         keyInput = it
                         if (errorMsg != null) errorMsg = null
                     },
-                    placeholder = { Text("Apni key yahan daalo") },
+                    placeholder = { Text(strings.setupKeyPlaceholder) },
                     singleLine = true,
                     visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
@@ -271,7 +268,7 @@ private fun SetupStepApiKey(
                         ) {
                             Icon(
                                 imageVector = if (showKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = if (showKey) "Hide key" else "Show key",
+                                contentDescription = if (showKey) strings.hideKeyDesc else strings.showKeyDesc,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -291,7 +288,7 @@ private fun SetupStepApiKey(
             }
 
             MayaWhitePillButton(
-                text = "Paste karo",
+                text = strings.setupPasteKeyButton,
                 icon = Icons.Default.Key,
                 onClick = {
                     val clipText = clipboard.getText()?.text?.trim().orEmpty()
@@ -299,7 +296,7 @@ private fun SetupStepApiKey(
                         keyInput = clipText
                         errorMsg = null
                     } else {
-                        errorMsg = "Clipboard khaali hai — pehle Google AI Studio se key copy karein."
+                        errorMsg = strings.setupEmptyClipError
                     }
                 },
                 modifier = Modifier.testTag("paste_api_key_button")
@@ -322,7 +319,7 @@ private fun SetupStepApiKey(
             }
 
             Text(
-                text = "Key free hai. Ye encrypted rehti hai aur sirf tumhare liye $assistantName chalane me use hoti hai.",
+                text = strings.setupKeyPrivacyNote(assistantName),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -348,12 +345,12 @@ private fun SetupStepApiKey(
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(10.dp))
-                    Text("Check ho raha hai...", color = MaterialTheme.colorScheme.onPrimary)
+                    Text(strings.setupCheckingKey, color = MaterialTheme.colorScheme.onPrimary)
                 }
             }
         } else {
             MayaPrimaryGradientButton(
-                text = "Save karke aage badho",
+                text = strings.setupSaveAndNext,
                 icon = Icons.AutoMirrored.Filled.ArrowForward,
                 onClick = { saveAndContinue() },
                 modifier = Modifier.testTag("save_api_key_setup_button")
@@ -367,10 +364,10 @@ private fun SetupStepApiKey(
             TextButton(onClick = {
                 if (initialApiKey.isNotBlank()) onAdvance() else saveAndContinue()
             }) {
-                Text("Maine key pehle hi daal di hai", style = MaterialTheme.typography.bodySmall)
+                Text(strings.setupAlreadyAddedKey, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onAdvance) {
-                Text("Abhi skip karo", style = MaterialTheme.typography.bodySmall)
+                Text(strings.setupSkipForNow, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -383,6 +380,7 @@ private fun SetupStepPermissions(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalMayaStrings.current
     var refreshTick by remember { mutableIntStateOf(0) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -431,55 +429,55 @@ private fun SetupStepPermissions(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "$assistantName ko apna phone use karne do",
+                text = strings.setupStep2Title(assistantName),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Ek tap — Android ek ek karke sab poochega. Sirf microphone zaroori hai; baaki se wo kaam ki banti hai.",
+                text = strings.setupStep2Body,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             SetupPermissionCard(
                 icon = Icons.Default.Mic,
-                title = "Microphone",
-                description = "Taaki tum $assistantName se baat kar sako. Zaroori hai.",
+                title = strings.setupPermMicTitle,
+                description = strings.setupPermMicDesc(assistantName),
                 isGranted = micGranted,
                 onClick = { singleLauncher.launch(Manifest.permission.RECORD_AUDIO) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.CameraAlt,
-                title = "Camera",
-                description = "Taaki wo photo le sake ya jo tum phone se dikhao wo dekh sake.",
+                title = strings.setupPermCamTitle,
+                description = strings.setupPermCamDesc,
                 isGranted = camGranted,
                 onClick = { singleLauncher.launch(Manifest.permission.CAMERA) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.Call,
-                title = "Phone calls",
-                description = "Taaki wo tumhare liye call laga sake.",
+                title = strings.setupPermCallTitle,
+                description = strings.setupPermCallDesc,
                 isGranted = callGranted,
                 onClick = { singleLauncher.launch(Manifest.permission.CALL_PHONE) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.Contacts,
-                title = "Contacts",
-                description = "Taaki sirf naam kaafi ho — number wo khud dhoondh legi.",
+                title = strings.setupPermContactsTitle,
+                description = strings.setupPermContactsDesc,
                 isGranted = contactsGranted,
                 onClick = { singleLauncher.launch(Manifest.permission.READ_CONTACTS) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.Sms,
-                title = "SMS",
-                description = "Taaki wo text message bhej sake.",
+                title = strings.setupPermSmsTitle,
+                description = strings.setupPermSmsDesc,
                 isGranted = smsGranted,
                 onClick = { singleLauncher.launch(Manifest.permission.SEND_SMS) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.LocationOn,
-                title = "Location",
-                description = "Mausam, raasta, aur tum kahan ho.",
+                title = strings.setupPermLocTitle,
+                description = strings.setupPermLocDesc,
                 isGranted = locationGranted,
                 onClick = {
                     multiLauncher.launch(
@@ -492,8 +490,8 @@ private fun SetupStepPermissions(
             )
             SetupPermissionCard(
                 icon = Icons.Default.HeadsetMic,
-                title = "Call uthana aur sambhalna",
-                description = "Taaki wo bata sake kaun call kar raha hai aur call sambhal sake.",
+                title = strings.setupPermPhoneStateTitle,
+                description = strings.setupPermPhoneStateDesc,
                 isGranted = phoneStateGranted,
                 onClick = {
                     val perms = buildList {
@@ -508,8 +506,8 @@ private fun SetupStepPermissions(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 SetupPermissionCard(
                     icon = Icons.Default.Notifications,
-                    title = "Notifications",
-                    description = "Taaki background me live call active reh sake.",
+                    title = strings.setupPermNotifTitle,
+                    description = strings.setupPermNotifDesc,
                     isGranted = notifGranted,
                     onClick = { singleLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                 )
@@ -520,7 +518,7 @@ private fun SetupStepPermissions(
         Spacer(modifier = Modifier.height(10.dp))
 
         MayaPrimaryGradientButton(
-            text = "Sab allow karo",
+            text = strings.setupAllowAllButton,
             icon = Icons.Default.Check,
             onClick = {
                 val needed = collectAllSetupRuntimePermissions()
@@ -537,7 +535,7 @@ private fun SetupStepPermissions(
         Spacer(modifier = Modifier.height(10.dp))
 
         MayaPrimaryGradientButton(
-            text = "Aage badho",
+            text = strings.setupNextButton,
             icon = Icons.AutoMirrored.Filled.ArrowForward,
             enabled = micGranted,
             onClick = onAdvance,
@@ -546,7 +544,7 @@ private fun SetupStepPermissions(
 
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = if (micGranted) "Microphone ready hai — Aage badho dabao." else "Microphone allow hote hi \"Aage badho\" khul jayega.",
+            text = if (micGranted) strings.setupMicReadyHint else strings.setupPermMicDesc(assistantName),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -562,6 +560,7 @@ private fun SetupStepBackground(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalMayaStrings.current
     var snapshot by remember { mutableStateOf(readBackgroundSetupSnapshot(context)) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -589,48 +588,48 @@ private fun SetupStepBackground(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "$assistantName ko background me zinda rakho",
+                text = strings.setupStep3Title(assistantName),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Battery zaroori hai — isi se screen off hone par wo chup nahi hoti. Baaki optional hain par unse wo kahin zyada kaam ki ho jaati hai.",
+                text = strings.setupStep3Body(assistantName),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             SetupPermissionCard(
                 icon = Icons.Default.BatteryChargingFull,
-                title = "Battery — optimisation band",
-                description = "Zaroori hai. Iske bina phone background me $assistantName ko band kar deta hai aur wo chup ho jaati hai. Tap karo, phir Allow chuno.",
+                title = strings.batterySaverTitle,
+                description = strings.batterySaverSub,
                 isGranted = snapshot.batteryUnrestricted,
                 onClick = { openBatteryOptimizationSettings(context) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.Visibility,
-                title = "Dusre apps ke upar dikhna",
-                description = "Taaki live call ke waqt jab tum dusre apps kholo, $assistantName ka chhota orb screen ke upar tair sake aur screen share dikhe. List me \"$assistantName\" on karo.",
+                title = strings.setupOverlayTitle(assistantName),
+                description = strings.setupOverlayDesc(assistantName),
                 isGranted = snapshot.overlayPermission,
                 onClick = { openOverlayPermissionSettings(context) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.Notifications,
-                title = "Notification access",
-                description = "WhatsApp messages padhne aur kaun call kar raha hai ye jaanne ke liye. List me \"$assistantName\" on karo.",
+                title = strings.setupNotifReaderTitle,
+                description = strings.setupNotifReaderDesc(assistantName),
                 isGranted = snapshot.notificationAccess,
                 onClick = { openNotificationListenerSettings(context) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.AccessibilityNew,
-                title = "Accessibility service",
-                description = "Taaki wo har app khol sake, type/tap/swipe kar sake aur screen dekh sake. List me \"$assistantName\" on karo.",
+                title = strings.setupAccTitle(assistantName),
+                description = strings.setupAccDesc(assistantName),
                 isGranted = snapshot.accessibilityEnabled,
                 onClick = { openAccessibilitySettings(context) }
             )
             SetupPermissionCard(
                 icon = Icons.Default.SupportAgent,
-                title = "Default assistant",
-                description = "Power button long-press karo ya kone se swipe karo aur use bulao, lock screen par bhi. \"$assistantName\" chuno.",
+                title = strings.settingsAssistantTitle,
+                description = strings.setupOverlayDesc(assistantName),
                 isGranted = snapshot.defaultAssistant,
                 onClick = {
                     val roleIntent = openDefaultAssistantSettings(context)
@@ -640,18 +639,13 @@ private fun SetupStepBackground(
                 }
             )
 
-            Text(
-                text = "\"Baaki hai\" wali row par tap karo, uski system screen khulegi — kaam hone par yahan wapas aao. Inme se koi bhi baad me Settings -> Permissions me badal sakte ho.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Spacer(modifier = Modifier.height(6.dp))
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
         MayaPrimaryGradientButton(
-            text = "Ho gaya",
+            text = strings.setupFinishButton(assistantName),
             icon = Icons.Default.Check,
             enabled = snapshot.batteryUnrestricted,
             onClick = onDone,
@@ -660,16 +654,9 @@ private fun SetupStepBackground(
 
         Spacer(modifier = Modifier.height(4.dp))
         if (!snapshot.batteryUnrestricted) {
-            Text(
-                text = "$assistantName ke liye battery optimisation band hote hi \"Ho gaya\" khul jayega — Battery wali row par tap karo.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 TextButton(onClick = onDone) {
-                    Text("Baad me set karenge", style = MaterialTheme.typography.labelMedium)
+                    Text(strings.setupSkipForNow, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

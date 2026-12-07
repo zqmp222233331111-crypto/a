@@ -34,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Psychology
@@ -66,13 +68,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.R
+import androidx.compose.ui.unit.sp
 import com.example.model.AssistantPersona
+import com.example.ui.i18n.LocalMayaStrings
+import com.example.ui.i18n.MayaStrings
 import com.example.ui.theme.LocalMayaColors
 import kotlin.math.PI
 import kotlin.math.cos
@@ -139,6 +142,7 @@ fun MayaTopBar(
     modifier: Modifier = Modifier
 ) {
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -159,7 +163,7 @@ fun MayaTopBar(
             IconButton(onClick = onMenuOrBackClick) {
                 Icon(
                     imageVector = if (isHome) Icons.Default.Menu else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = if (isHome) "Open navigation menu" else "Go back",
+                    contentDescription = if (isHome) strings.openMenuDesc else strings.backDesc,
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
@@ -201,7 +205,7 @@ fun MayaTopBar(
                 ) {
                     Icon(
                         imageVector = if (unreadNotifications > 0) Icons.Filled.Notifications else Icons.Outlined.Notifications,
-                        contentDescription = "Notifications",
+                        contentDescription = strings.openNotificationsDesc,
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -216,6 +220,7 @@ fun FirebaseAiNoticeBanner(
     compact: Boolean = false
 ) {
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -234,7 +239,7 @@ fun FirebaseAiNoticeBanner(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = stringResource(R.string.firebase_notice_banner),
+                text = strings.homeBannerReady,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -379,31 +384,41 @@ fun NeuralConstellationOrb(
 
 enum class BottomNavTab(
     val route: String,
-    val label: String,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
     val tag: String
 ) {
-    HOME("home", "Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    SCAN("scan", "Scan", Icons.Filled.QrCodeScanner, Icons.Outlined.QrCodeScanner, "nav_scan"),
-    YAADEIN("yaadein", "Yaadein", Icons.Filled.Psychology, Icons.Outlined.Psychology, "nav_yaadein"),
-    CHAT("chat", "Chat", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chat")
+    HOME("home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+    SCAN("scan", Icons.Filled.QrCodeScanner, Icons.Outlined.QrCodeScanner, "nav_scan"),
+    VOICE_STUDIO("voice_studio", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq, "nav_voice_studio"),
+    YAADEIN("yaadein", Icons.Filled.Psychology, Icons.Outlined.Psychology, "nav_yaadein"),
+    CHAT("chat", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chat");
+
+    fun localizedLabel(strings: MayaStrings): String = when (this) {
+        HOME -> strings.navHome
+        SCAN -> strings.navScan
+        VOICE_STUDIO -> strings.navVoiceStudio
+        YAADEIN -> strings.navMemories
+        CHAT -> strings.navChat
+    }
 }
 
 @Composable
 fun MayaBottomBar(
     currentRoute: String?,
     isListening: Boolean,
+    assistantName: String = "Maya",
     onNavigateTab: (BottomNavTab) -> Unit,
     onVoiceOrbClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter
     ) {
         Surface(
@@ -418,61 +433,90 @@ fun MayaBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceAround
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 BottomNavItem(
                     tab = BottomNavTab.HOME,
+                    strings = strings,
                     selected = currentRoute == BottomNavTab.HOME.route,
-                    onClick = { onNavigateTab(BottomNavTab.HOME) }
+                    onClick = { onNavigateTab(BottomNavTab.HOME) },
+                    modifier = Modifier.weight(1f)
                 )
                 BottomNavItem(
                     tab = BottomNavTab.SCAN,
+                    strings = strings,
                     selected = currentRoute == BottomNavTab.SCAN.route,
-                    onClick = { onNavigateTab(BottomNavTab.SCAN) }
+                    onClick = { onNavigateTab(BottomNavTab.SCAN) },
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.width(64.dp))
+                BottomNavItem(
+                    tab = BottomNavTab.VOICE_STUDIO,
+                    strings = strings,
+                    selected = currentRoute == BottomNavTab.VOICE_STUDIO.route,
+                    onClick = { onNavigateTab(BottomNavTab.VOICE_STUDIO) },
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.weight(1.22f))
                 BottomNavItem(
                     tab = BottomNavTab.YAADEIN,
+                    strings = strings,
                     selected = currentRoute == BottomNavTab.YAADEIN.route,
-                    onClick = { onNavigateTab(BottomNavTab.YAADEIN) }
+                    onClick = { onNavigateTab(BottomNavTab.YAADEIN) },
+                    modifier = Modifier.weight(1f)
                 )
                 BottomNavItem(
                     tab = BottomNavTab.CHAT,
+                    strings = strings,
                     selected = currentRoute == BottomNavTab.CHAT.route,
-                    onClick = { onNavigateTab(BottomNavTab.CHAT) }
+                    onClick = { onNavigateTab(BottomNavTab.CHAT) },
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        // Elevated center glowing Voice Mic button
-        Box(
+        // Unclipped overlay aligned with the exact orb slot so all 5 tabs + center orb fit cleanly
+        Row(
             modifier = Modifier
-                .offset(y = (-14).dp)
-                .size(66.dp)
-                .shadow(14.dp, CircleShape, ambientColor = MaterialTheme.colorScheme.primary)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        colors = if (isListening) {
-                            listOf(mayaColors.romanticAccent, MaterialTheme.colorScheme.primary)
-                        } else {
-                            listOf(mayaColors.accentGlow, MaterialTheme.colorScheme.primary)
-                        }
-                    )
-                )
-                .border(3.dp, mayaColors.cardSurface, CircleShape)
-                .clickable(onClick = onVoiceOrbClick)
-                .testTag("voice_mic_fab"),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .height(68.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = if (isListening) Icons.Filled.Stop else Icons.Filled.Mic,
-                contentDescription = if (isListening) "Stop live call" else stringResource(R.string.nav_voice),
-                tint = Color.White,
-                modifier = Modifier.size(28.dp)
-            )
+            Spacer(modifier = Modifier.weight(3f))
+            Box(
+                modifier = Modifier.weight(1.22f),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .offset(y = (-14).dp)
+                        .size(58.dp)
+                        .shadow(14.dp, CircleShape, ambientColor = MaterialTheme.colorScheme.primary)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (isListening) {
+                                    listOf(mayaColors.romanticAccent, MaterialTheme.colorScheme.primary)
+                                } else {
+                                    listOf(mayaColors.accentGlow, MaterialTheme.colorScheme.primary)
+                                }
+                            )
+                        )
+                        .border(3.dp, mayaColors.cardSurface, CircleShape)
+                        .clickable(onClick = onVoiceOrbClick)
+                        .testTag("voice_mic_fab"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isListening) Icons.Filled.Stop else Icons.Filled.Mic,
+                        contentDescription = if (isListening) strings.liveEnd else strings.navVoiceSpeakWith(assistantName),
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.weight(2f))
         }
     }
 }
@@ -480,38 +524,43 @@ fun MayaBottomBar(
 @Composable
 private fun BottomNavItem(
     tab: BottomNavTab,
+    strings: MayaStrings,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val activeColor = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val tabLabel = tab.localizedLabel(strings)
     Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
             .background(
                 if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                 else Color.Transparent
             )
             .clickable(onClick = onClick)
             .minimumInteractiveComponentSize()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 2.dp, vertical = 6.dp)
             .testTag(tab.tag),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-            contentDescription = tab.label,
+            contentDescription = tabLabel,
             tint = if (selected) activeColor else inactiveColor,
-            modifier = Modifier.size(22.dp)
+            modifier = Modifier.size(20.dp)
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = tab.label,
-            style = MaterialTheme.typography.labelSmall,
+            text = tabLabel,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = if (selected) activeColor else inactiveColor,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

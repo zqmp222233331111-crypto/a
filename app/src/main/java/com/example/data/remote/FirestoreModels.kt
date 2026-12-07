@@ -18,7 +18,7 @@ import com.google.firebase.firestore.ServerTimestamp
 @IgnoreExtraProperties
 data class UserProfileDoc(
     val userId: String = "",
-    val userName: String = "dost",
+    val userName: String = "Friend",
     val userGender: String = UserGender.LADKA.id,
     val phoneNumber: String = "",
     val musicApp: String = MusicAppChoice.YT_MUSIC.id,
@@ -46,7 +46,7 @@ data class UserProfileDoc(
         darkThemeOverride: Boolean?,
         geminiApiKey: String = ""
     ): UserSettings = UserSettings(
-        userName = userName.ifBlank { "dost" },
+        userName = userName.ifBlank { "Friend" },
         userGender = UserGender.fromId(userGender),
         phoneNumber = phoneNumber,
         musicApp = MusicAppChoice.fromId(musicApp),

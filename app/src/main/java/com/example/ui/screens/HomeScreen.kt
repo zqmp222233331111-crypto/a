@@ -67,11 +67,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.ai.LiveCallStatus
 import com.example.data.ai.LiveCallUiState
 import com.example.data.remote.JournalDoc
@@ -80,6 +78,7 @@ import com.example.model.VoiceCatalog
 import com.example.model.WeatherSummary
 import com.example.ui.components.FrostedCard
 import com.example.ui.components.NeuralConstellationOrb
+import com.example.ui.i18n.LocalMayaStrings
 import com.example.ui.theme.LocalMayaColors
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -107,6 +106,7 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val mayaColors = LocalMayaColors.current
+    val strings = LocalMayaStrings.current
 
     var quickPrompt by remember { mutableStateOf("") }
     var attachedImageUri by remember { mutableStateOf<Uri?>(null) }
@@ -120,13 +120,11 @@ fun HomeScreen(
         if (uri != null) attachedImageUri = uri
     }
 
-    val greeting = remember {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        when {
-            hour < 12 -> "Good morning,"
-            hour < 17 -> "Good afternoon,"
-            else -> "Good evening,"
-        }
+    val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
+    val greeting = when {
+        hour < 12 -> strings.morningGreeting(settings.userName)
+        hour < 17 -> strings.afternoonGreeting(settings.userName)
+        else -> strings.eveningGreeting(settings.userName)
     }
     val todayDay = remember { SimpleDateFormat("d", Locale.getDefault()).format(Date()) }
     val todaySub = remember { SimpleDateFormat("EEE, MMM", Locale.getDefault()).format(Date()) }
@@ -168,12 +166,12 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = stringResource(R.string.free_unlimited_badge),
+                            text = strings.homeBannerReady,
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "${settings.persona.displayName} • ${settings.companionLevel.title} • ${activeVoice.geminiVoiceName} (${activeVoice.styleLabel})",
+                            text = "${settings.persona.displayName} • ${strings.companionTitle(settings.companionLevel)} • ${activeVoice.geminiVoiceName} (${strings.voiceStyleLabel(activeVoice.id)})",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -181,7 +179,7 @@ fun HomeScreen(
                         )
                     }
                     Text(
-                        text = "Modes",
+                        text = strings.unlockedBadge,
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -199,17 +197,14 @@ fun HomeScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = greeting,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = settings.userName,
-                        style = MaterialTheme.typography.displaySmall,
+                        style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+
+                Spacer(modifier = Modifier.width(8.dp))
 
                 FrostedCard(
                     cornerRadius = 18.dp,
@@ -228,7 +223,7 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Column {
                             Text(
-                                text = "Free",
+                                text = strings.freeBadge,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -255,15 +250,15 @@ fun HomeScreen(
                 contentAlignment = Alignment.CenterStart
             ) {
                 val liveHeadline = when {
-                    liveConnecting -> "Connecting..."
+                    liveConnecting -> strings.liveConnecting
                     liveActive -> {
                         val mins = liveCallState.elapsedSeconds / 60
                         val secs = liveCallState.elapsedSeconds % 60
                         "${liveCallState.statusLabel} • %02d:%02d".format(mins, secs)
                     }
                     liveCallState.status == LiveCallStatus.ERROR -> liveCallState.errorMessage ?: liveCallState.statusLabel
-                    isSpeaking -> "${settings.assistantName} bol rahi hai..."
-                    else -> "Orb pe tap karke direct live call shuru karo"
+                    isSpeaking -> strings.liveSpeaking(settings.assistantName)
+                    else -> strings.liveTapOrbHint
                 }
                 Text(
                     text = liveHeadline,
@@ -303,13 +298,13 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = if (liveCallState.isMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                                contentDescription = "Toggle microphone mute",
+                                contentDescription = if (liveCallState.isMuted) strings.liveUnmute else strings.liveMute,
                                 tint = if (liveCallState.isMuted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (liveCallState.isMuted) "Unmute" else "Mute",
+                                text = if (liveCallState.isMuted) strings.liveUnmute else strings.liveMute,
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -332,13 +327,13 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = if (isPrivateMode) Icons.Default.Hearing else Icons.AutoMirrored.Filled.VolumeUp,
-                                contentDescription = if (isPrivateMode) "Private earpiece mode ON — tap for loudspeaker" else "Loudspeaker active — tap for Private earpiece mode",
+                                contentDescription = if (isPrivateMode) strings.livePrivateOn else strings.livePrivate,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isPrivateMode) "Private ON" else "Private",
+                                text = if (isPrivateMode) strings.livePrivateOn else strings.livePrivate,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (isPrivateMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                             )
@@ -361,13 +356,13 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Visibility,
-                                contentDescription = "Toggle screen share",
+                                contentDescription = if (liveCallState.isScreenShareOn) strings.liveScreenOn else strings.liveScreen,
                                 tint = if (liveCallState.isScreenShareOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (liveCallState.isScreenShareOn) "Screen ON" else "Screen",
+                                text = if (liveCallState.isScreenShareOn) strings.liveScreenOn else strings.liveScreen,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (liveCallState.isScreenShareOn) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                             )
@@ -403,7 +398,7 @@ fun HomeScreen(
                 }
             } else {
                 Text(
-                    text = "Free mode • Direct Live Voice Ready",
+                    text = strings.freeVoiceReady,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -411,28 +406,28 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Quick Action Chips: Gaane, Padhai, Journal
+            // Quick Action Chips
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 QuickActionPill(
                     icon = Icons.Default.MusicNote,
-                    label = "Gaane",
+                    label = strings.pillMusic,
                     tag = "quick_gaane_button",
                     onClick = { showMusicDialog = true },
                     modifier = Modifier.weight(1f)
                 )
                 QuickActionPill(
                     icon = Icons.Default.MenuBook,
-                    label = "Padhai",
+                    label = strings.pillStudy,
                     tag = "quick_padhai_button",
                     onClick = onStartStudyChat,
                     modifier = Modifier.weight(1f)
                 )
                 QuickActionPill(
                     icon = Icons.Default.Edit,
-                    label = "Journal",
+                    label = strings.journalCardTitle,
                     tag = "quick_journal_button",
                     onClick = onOpenJournal,
                     modifier = Modifier.weight(1f)
@@ -464,7 +459,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Mausam",
+                                text = strings.weatherCardTitle,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -477,7 +472,7 @@ fun HomeScreen(
                             maxLines = 1
                         )
                         Text(
-                            text = "${weather.city} • ${weather.condition}",
+                            text = "${weather.city} • ${strings.weatherConditionLabel(weather.condition)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -486,7 +481,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Aaj Card
+                // Today Card
                 FrostedCard(
                     modifier = Modifier.weight(1f),
                     cornerRadius = 18.dp,
@@ -502,7 +497,7 @@ fun HomeScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Aaj",
+                                text = strings.todayLabel,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -549,21 +544,21 @@ fun HomeScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Mood",
+                                    text = strings.moodLabel,
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = latestJournal?.moodLabel ?: "Pyaar bhari",
+                                text = latestJournal?.moodLabel ?: strings.moodRomantic,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = latestJournal?.moodSubtext ?: "Sab badhiya",
+                                text = latestJournal?.moodSubtext ?: strings.journalEmptyHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -599,7 +594,7 @@ fun HomeScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.AttachFile,
-                            contentDescription = "Attach image",
+                            contentDescription = strings.chatAttachPhotoDesc,
                             tint = if (attachedImageUri != null) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -623,7 +618,7 @@ fun HomeScreen(
                         decorationBox = { inner ->
                             if (quickPrompt.isEmpty()) {
                                 Text(
-                                    text = "${settings.assistantName} se kuch bhi poochho...",
+                                    text = strings.quickAskPlaceholder,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -653,7 +648,7 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "Send prompt",
+                                contentDescription = strings.quickAskSendDesc,
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -664,7 +659,7 @@ fun HomeScreen(
             if (attachedImageUri != null) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Image attached — tap Send to ask ${settings.assistantName}",
+                    text = strings.imageAttachedAsk(settings.assistantName),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -677,12 +672,12 @@ fun HomeScreen(
     if (showCityDialog) {
         AlertDialog(
             onDismissRequest = { showCityDialog = false },
-            title = { Text("Mausam City") },
+            title = { Text(strings.quickCityDialogTitle) },
             text = {
                 OutlinedTextField(
                     value = cityInput,
                     onValueChange = { cityInput = it },
-                    label = { Text("City name (e.g. Dhaka, Kolkata, Delhi)") },
+                    label = { Text(strings.quickCityLabel) },
                     singleLine = true
                 )
             },
@@ -691,11 +686,11 @@ fun HomeScreen(
                     onRefreshWeatherCity(cityInput)
                     showCityDialog = false
                 }) {
-                    Text("Update")
+                    Text(strings.quickCityUpdate)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCityDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showCityDialog = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -704,17 +699,13 @@ fun HomeScreen(
         var songQuery by remember(settings.favoriteSong) { mutableStateOf(settings.favoriteSong) }
         AlertDialog(
             onDismissRequest = { showMusicDialog = false },
-            title = { Text("Gaane • ${settings.musicApp.label}") },
+            title = { Text("${strings.quickMusicDialogTitle} • ${settings.musicApp.label}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "${settings.assistantName} tumhari default music app (${settings.musicApp.label}) me gaana kholegi.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
                     OutlinedTextField(
                         value = songQuery,
                         onValueChange = { songQuery = it },
-                        label = { Text("Gaana ya artist likho") },
+                        label = { Text(strings.quickMusicSongLabel) },
                         singleLine = true
                     )
                 }
@@ -736,11 +727,11 @@ fun HomeScreen(
                 }) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Bajao")
+                    Text(strings.quickMusicPlay)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showMusicDialog = false }) { Text("Close") }
+                TextButton(onClick = { showMusicDialog = false }) { Text(strings.close) }
             }
         )
     }

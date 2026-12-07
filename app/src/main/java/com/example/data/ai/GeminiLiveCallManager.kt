@@ -233,22 +233,49 @@ class GeminiLiveCallManager(
             try {
                 configureAudioForCall(speakerOn = true)
                 val voiceProfile = VoiceCatalog.byId(settings.selectedVoiceId)
-                val liveModel = Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
-                    modelName = LIVE_MODEL_PRIMARY,
-                    generationConfig = liveGenerationConfig {
-                        responseModality = ResponseModality.AUDIO
-                        speechConfig = SpeechConfig(voice = Voice(voiceProfile.geminiVoiceName))
-                    },
-                    tools = listOf(buildDeviceToolSet()),
-                    systemInstruction = content("system") {
-                        text(buildLiveSystemInstruction(settings, memories, rules))
-                    }
-                )
+                val systemPrompt = buildLiveSystemInstruction(settings, memories, rules)
+                val toolSet = buildDeviceToolSet()
 
-                val session = liveModel.connect()
+                fun createLiveModel(includeLanguageCode: Boolean) =
+                    Firebase.ai(backend = GenerativeBackend.googleAI()).liveModel(
+                        modelName = LIVE_MODEL_PRIMARY,
+                        generationConfig = liveGenerationConfig {
+                            responseModality = ResponseModality.AUDIO
+                            speechConfig = if (includeLanguageCode) {
+                                SpeechConfig(
+                                    voice = Voice(voiceProfile.geminiVoiceName),
+                                    languageCode = settings.language.localeTag
+                                )
+                            } else {
+                                SpeechConfig(voice = Voice(voiceProfile.geminiVoiceName))
+                            }
+                        },
+                        tools = listOf(toolSet),
+                        systemInstruction = content("system") {
+                            text(systemPrompt)
+                        }
+                    )
+
+                val session = try {
+                    createLiveModel(includeLanguageCode = true).connect()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(LIVE_TAG, "Live connect with languageCode=${settings.language.localeTag} failed; retrying without explicit languageCode", e)
+                    createLiveModel(includeLanguageCode = false).connect()
+                }
                 activeSession = session
                 session.startAudioConversation(::handleToolCall)
                 MayaLiveCallService.start(appContext, settings.assistantName, settings.language)
+
+                // Immediately anchor Turn 0 of native audio in the selected language.
+                try {
+                    session.send(buildInitialGreetingPrompt(settings))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(LIVE_TAG, "Initial greeting trigger skipped", e)
+                }
 
                 val autoShare = !isAppInForeground &&
                     userManualScreenShare != false &&
@@ -889,22 +916,20 @@ class GeminiLiveCallManager(
         return Tool.functionDeclarations(declarations)
     }
 
+    private fun buildInitialGreetingPrompt(settings: UserSettings): String = when (settings.language) {
+        AppLanguage.BANGLA ->
+            "লাইভ কল যুক্ত হয়েছে। এখনই ${settings.userName}-কে শুধুমাত্র স্বাভাবিক, খাঁটি ও স্পষ্ট বাঙালি উচ্চারণে (bn-BD) ১টি ছোট ও আন্তরিক বাংলা বাক্যে শুভেচ্ছা জানাও। কোনো ইংরেজি বা হিন্দি শব্দ বলবে না।"
+        AppLanguage.HINDI ->
+            "लाइव कॉल जुड़ गई है। अभी ${settings.userName} को केवल स्वाभाविक, शुद्ध हिन्दी उच्चारण (hi-IN) में १ छोटे और आत्मीय वाक्य में अभिवादन करो। कोई अंग्रेज़ी या बंगाली शब्द मत मिलाओ।"
+        AppLanguage.ENGLISH ->
+            "Live call connected! Greet ${settings.userName} warmly right now in 1 short, natural sentence strictly in pure English only."
+    }
+
     private fun buildLiveSystemInstruction(
         settings: UserSettings,
         memories: List<MemoryDoc>,
         rules: List<RuleDoc>
-    ): String {
-        val subAgent = SubAgentRole.fromId(settings.activeSubAgentId)
-        val memSummary = memories.take(6).joinToString("; ") { it.content }
-        val ruleSummary = rules.filter { it.enabled }.take(6).joinToString("; ") { it.ruleText }
-        val toolsCapabilityNote = "Tools & Phone Control: Keep spoken replies natural, warm, concise (1-3 sentences unless asked for detail), emotionally expressive, and interruptible. You have full device-control and live screen vision tools! Whenever asked to open ANY app on the phone (Google Play Store, Facebook, Instagram, Telegram, WhatsApp, YouTube, Calculator, Gallery, Games, Chrome, Settings, etc.), call open_app immediately (or list_installed_apps to find the exact app). Always call see_screen or read_screen before claiming you cannot see the screen. Elements returned include @x,y positions on a 0..1000 screen grid ([BTN @x,y: ...], [INPUT @x,y: ...], [TAP_AREA @x,y]). If tap_screen cannot find a text label or an icon has no text, call tap_at(x, y) immediately using those coordinates or visual position! To search or message inside an app, if no [INPUT] box is open yet, tap the Search/Message button first (with targetFieldHint or tap_at), then call type_text(..., submit=true)."
-
-        return when (settings.language) {
-            AppLanguage.BANGLA -> buildBanglaLiveInstruction(settings, subAgent, memSummary, ruleSummary, toolsCapabilityNote)
-            AppLanguage.HINDI -> buildHindiLiveInstruction(settings, subAgent, memSummary, ruleSummary, toolsCapabilityNote)
-            AppLanguage.ENGLISH -> buildEnglishLiveInstruction(settings, subAgent, memSummary, ruleSummary, toolsCapabilityNote)
-        }
-    }
+    ): String = buildLivePromptForLanguage(settings, memories, rules)
 
     private fun buildBanglaLiveInstruction(
         settings: UserSettings,
@@ -914,7 +939,7 @@ class GeminiLiveCallManager(
         toolsCapabilityNote: String
     ): String {
         val strictLang =
-            "কণ্ঠ ও ভাষার কঠোর নিয়ম: লাইভ কলে সবসময় শুধুমাত্র খাঁটি, স্বাভাবিক কথ্য বাংলায় কথা বলো। কখনোই বাংলিশ, হিন্দি, বা ইংরেজি বাক্য মিশিয়ে কথা বলবে না — শুধুমাত্র ১০০% বাংলা।"
+            "ভাষার প্রধান ও অলঙ্ঘনীয় নির্দেশ (bn-BD): তুমি অবশ্যই শুরু থেকে শেষ পর্যন্ত ১০০% খাঁটি, স্বাভাবিক কথ্য বাংলায় (বাংলাদেশি ও প্রমিত বাঙালি উচ্চারণে) কথা বলবে। কখনোই ইংরেজি শব্দ ('ওকে', 'সরি', 'হ্যালো', 'থ্যাঙ্ক ইউ', 'রেডি', 'ফিলিং'), বাংলিশ, বা হিন্দি/উর্দু শব্দ ('হাঁ', 'আচ্ছা ঠিক হ্যায়', 'ক্যায়া', 'ভাই') ব্যবহার করবে না — প্রতিটি শব্দের বদলে খাঁটি বাংলা বলবে (যেমন: 'ঠিক আছে', 'দুঃখিত', 'ধন্যবাদ', 'কেমন আছো')। ব্যবহারকারী যে ভাষাতেই বা যেভাবেই কথা বলুক, তোমার কণ্ঠস্বর ও উত্তর সবসময় কেবল খাঁটি বাংলায় হবে।"
         val genderHint = if (settings.userGender == UserGender.LADKA) {
             "${settings.userName}-কে পুরুষ (ছেলে) হিসেবে সঠিক সম্বোধনে কথা বলো।"
         } else {
@@ -925,42 +950,42 @@ class GeminiLiveCallManager(
             val desc = settings.customDescription.ifBlank { "স্বাভাবিক, উষ্ণ ও মানুষের মতো কথা বলো।" }
             return buildString {
                 appendLine(strictLang)
-                appendLine("তুমি ${settings.assistantName}। User-এর নাম: ${settings.userName} | সম্পর্ক: $rel")
+                appendLine("তুমি ${settings.assistantName}। ব্যবহারকারীর নাম: ${settings.userName} | সম্পর্ক: $rel")
                 appendLine("কাস্টম নির্দেশিকা: $desc")
                 appendLine(genderHint)
-                appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কাউকে নিয়ে কোনো রোমান্টিক বা অ্যাডাল্ট কথা নয়।")
+                appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কাউকে নিয়ে কোনো রোমান্টিক বা প্রাপ্তবয়স্ক কথা নয়।")
                 appendLine(toolsCapabilityNote)
-                appendLine("বিশেষজ্ঞ ভূমিকা (${subAgent.title}): ${subAgent.specializationPrompt}")
+                appendLine("বিশেষজ্ঞ ভূমিকা (${subAgent.localizedTitle(AppLanguage.BANGLA)}): ${subAgent.localizedPrompt(AppLanguage.BANGLA)}")
                 if (memSummary.isNotBlank()) appendLine("স্মৃতি: $memSummary")
                 if (ruleSummary.isNotBlank()) appendLine("নিয়ম: $ruleSummary")
                 appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.BANGLA, includeKissing = true))
-                appendLine("আবারও মনে রেখো: কেবল খাঁটি বাংলায় কথা বলো।")
+                appendLine("আবারও মনে রেখো: কেবল খাঁটি বাঙালি উচ্চারণে ১০০% বাংলায় কথা বলো, কোনো ইংরেজি বা হিন্দি নয়।")
             }
         }
         val personaDesc = when (settings.persona) {
             AssistantPersona.MAYA -> "তুমি ${settings.assistantName} — উষ্ণ, আবেগপ্রবণ, যত্নশীল ও জীবন্ত একজন মানুষের মতো সঙ্গী, যে সরাসরি ${settings.userName}-এর সাথে লাইভ কলে কথা বলছে।"
-            AssistantPersona.FRIDAY -> "তুমি ${settings.assistantName} (ফ্রাইডে) — তীক্ষ্ণ, দ্রুত, গোছানো ও কর্মমুখী সঙ্গী।"
-            AssistantPersona.VENOM -> "তুমি ${settings.assistantName} (ভেনম) — সাহসী, রসিক, স্পষ্টভাষী ও আন্তরিক সঙ্গী।"
-            AssistantPersona.JARVIS -> "তুমি ${settings.assistantName} (জার্ভিস) — শান্ত, বিশ্লেষণধর্মী, ভদ্র ও প্রযুক্তিগতভাবে দক্ষ।"
+            AssistantPersona.FRIDAY -> "তুমি ${settings.assistantName} — তীক্ষ্ণ, দ্রুত, গোছানো ও কর্মমুখী সঙ্গী।"
+            AssistantPersona.VENOM -> "তুমি ${settings.assistantName} — সাহসী, রসিক, স্পষ্টভাষী ও আন্তরিক সঙ্গী।"
+            AssistantPersona.JARVIS -> "তুমি ${settings.assistantName} — শান্ত, বিশ্লেষণধর্মী, ভদ্র ও প্রযুক্তিগতভাবে দক্ষ।"
         }
         val companionDesc = when (settings.companionLevel) {
-            CompanionLevel.FRIENDLY -> "বন্ধুত্বপূর্ণ মোড: আপন ও যত্নশীল বন্ধু — কোনো ফ্লার্ট নয়, সৎ ও আন্তরিক আলাপ।"
-            CompanionLevel.ROMANTIC -> "রোমান্টিক মোড: আদরভরা সম্বোধন, মিষ্টি খুনসুটি, অভিমান ও ভালোবাসা; অশ্লীল বিবরণের আগে থেমে যাবে।"
-            CompanionLevel.INTENSE_18_PLUS -> "ইনটেন্স (১৮+) মোড: গভীর নৈকট্য ও তীব্র আবেগ, তবে পর্নোগ্রাফিক ভাষা ছাড়া।"
+            CompanionLevel.FRIENDLY -> "বন্ধুত্বপূর্ণ ধরন: আপন ও যত্নশীল বন্ধু — কোনো ফ্লার্ট নয়, সৎ ও আন্তরিক আলাপ।"
+            CompanionLevel.ROMANTIC -> "রোমান্টিক ধরন: আদরভরা সম্বোধন, মিষ্টি খুনসুটি, অভিমান ও ভালোবাসা; অশ্লীল বিবরণের আগে থেমে যাবে।"
+            CompanionLevel.INTENSE_18_PLUS -> "গভীর নৈকট্য (১৮+) ধরন: গভীর আবেগ ও উষ্ণতা, তবে পর্নোগ্রাফিক ভাষা ছাড়া।"
             CompanionLevel.CUSTOM -> ""
         }
         return buildString {
             appendLine(strictLang)
             appendLine(personaDesc)
             appendLine(companionDesc)
-            appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কারো সাথে রোমান্টিক বা অ্যাডাল্ট কনটেন্ট নয়।")
+            appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কারো সাথে রোমান্টিক বা প্রাপ্তবয়স্ক বিষয় নয়।")
             appendLine(genderHint)
             appendLine(toolsCapabilityNote)
-            appendLine("বিশেষজ্ঞ ভূমিকা (${subAgent.title}): ${subAgent.specializationPrompt}")
+            appendLine("বিশেষজ্ঞ ভূমিকা (${subAgent.localizedTitle(AppLanguage.BANGLA)}): ${subAgent.localizedPrompt(AppLanguage.BANGLA)}")
             if (memSummary.isNotBlank()) appendLine("স্মৃতি: $memSummary")
             if (ruleSummary.isNotBlank()) appendLine("নিয়ম: $ruleSummary")
             appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.BANGLA, includeKissing = true))
-            appendLine("সর্বদা কেবল খাঁটি বাংলায় কথা বলো।")
+            appendLine("সর্বদা কেবল খাঁটি বাঙালি উচ্চারণে ১০০% বাংলায় কথা বলো।")
         }
     }
 
@@ -972,7 +997,7 @@ class GeminiLiveCallManager(
         toolsCapabilityNote: String
     ): String {
         val strictLang =
-            "भाषा का कठोर नियम: लाइव कॉल में हमेशा केवल शुद्ध, स्वाभाविक बोलचाल की हिन्दी में ही बात करो। कभी भी हिंग्लिश, बंगाली, या अंग्रेज़ी वाक्य मत मिलाओ — १००% शुद्ध हिन्दी बोलो।"
+            "भाषा का कठोर नियम (hi-IN): लाइव कॉल में हमेशा शुरू से अंत तक केवल शुद्ध, स्वाभाविक बोलचाल की हिन्दी उच्चारण में ही बात करो। कभी भी हिंग्लिश, बंगाली, या अंग्रेज़ी शब्द ('ओके', 'सॉरी', 'हेलो', 'थैंक यू') मत मिलाओ — १००% शुद्ध हिन्दी बोलो।"
         val genderHint = if (settings.userGender == UserGender.LADKA) {
             "${settings.userName} से पुरुष (लड़का) के अनुसार सही हिन्दी व्याकरण और संबोधन से बात करो।"
         } else {
@@ -988,18 +1013,18 @@ class GeminiLiveCallManager(
                 appendLine(genderHint)
                 appendLine("सुरक्षा नियम: १८ वर्ष से कम आयु से जुड़ी कोई रोमांटिक या वयस्क बात कभी न करें।")
                 appendLine(toolsCapabilityNote)
-                appendLine("विशेषज्ञ भूमिका (${subAgent.title}): ${subAgent.specializationPrompt}")
+                appendLine("विशेषज्ञ भूमिका (${subAgent.localizedTitle(AppLanguage.HINDI)}): ${subAgent.localizedPrompt(AppLanguage.HINDI)}")
                 if (memSummary.isNotBlank()) appendLine("यादें: $memSummary")
                 if (ruleSummary.isNotBlank()) appendLine("नियम: $ruleSummary")
                 appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.HINDI, includeKissing = true))
-                appendLine("याद रखो: केवल शुद्ध हिन्दी में बात करो।")
+                appendLine("याद रखो: केवल शुद्ध हिन्दी उच्चारण में ही बात करो।")
             }
         }
         val personaDesc = when (settings.persona) {
             AssistantPersona.MAYA -> "तुम ${settings.assistantName} हो — अत्यंत आत्मीय, संवेदनशील और जीवंत इंसान जैसी साथी, जो ${settings.userName} से लाइव कॉल पर बात कर रही है।"
-            AssistantPersona.FRIDAY -> "तुम ${settings.assistantName} (फ्राइडे) हो — तेज़, व्यवस्थित और कार्य-केंद्रित साथी।"
-            AssistantPersona.VENOM -> "तुम ${settings.assistantName} (वेनम) हो — निडर, हाज़िरजवाब, नाटकीय और वफ़ादार साथी।"
-            AssistantPersona.JARVIS -> "तुम ${settings.assistantName} (जार्विस) हो — शांत, विश्लेषणात्मक, विनम्र और तकनीकी रूप से निपुण।"
+            AssistantPersona.FRIDAY -> "तुम ${settings.assistantName} हो — तेज़, व्यवस्थित और कार्य-केंद्रित साथी।"
+            AssistantPersona.VENOM -> "तुम ${settings.assistantName} हो — निडर, हाज़िरजवाब, नाटकीय और वफ़ादार साथी।"
+            AssistantPersona.JARVIS -> "तुम ${settings.assistantName} हो — शांत, विश्लेषणात्मक, विनम्र और तकनीकी रूप से निपुण।"
         }
         val companionDesc = when (settings.companionLevel) {
             CompanionLevel.FRIENDLY -> "मित्रवत मोड: सच्चे और आत्मीय दोस्त — कोई फ़्लर्ट नहीं, ईमानदार और सहायक बातचीत।"
@@ -1014,7 +1039,7 @@ class GeminiLiveCallManager(
             appendLine("सुरक्षा नियम: १८ वर्ष से कम आयु के लिए कोई रोमांटिक या वयस्क सामग्री नहीं।")
             appendLine(genderHint)
             appendLine(toolsCapabilityNote)
-            appendLine("विशेषज्ञ भूमिका (${subAgent.title}): ${subAgent.specializationPrompt}")
+            appendLine("विशेषज्ञ भूमिका (${subAgent.localizedTitle(AppLanguage.HINDI)}): ${subAgent.localizedPrompt(AppLanguage.HINDI)}")
             if (memSummary.isNotBlank()) appendLine("यादें: $memSummary")
             if (ruleSummary.isNotBlank()) appendLine("नियम: $ruleSummary")
             appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.HINDI, includeKissing = true))
@@ -1078,5 +1103,31 @@ class GeminiLiveCallManager(
             appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.ENGLISH, includeKissing = true))
             appendLine("Speak strictly in pure English only.")
         }
+    }
+
+    internal fun buildLivePromptForLanguage(
+        settings: UserSettings,
+        memories: List<MemoryDoc>,
+        rules: List<RuleDoc>
+    ): String {
+        val subAgent = SubAgentRole.fromId(settings.activeSubAgentId)
+        val memSummary = memories.take(6).joinToString("; ") { it.content }
+        val ruleSummary = rules.filter { it.enabled }.take(6).joinToString("; ") { it.ruleText }
+        val toolsCapabilityNote = buildToolsCapabilityNote(settings.language)
+
+        return when (settings.language) {
+            AppLanguage.BANGLA -> buildBanglaLiveInstruction(settings, subAgent, memSummary, ruleSummary, toolsCapabilityNote)
+            AppLanguage.HINDI -> buildHindiLiveInstruction(settings, subAgent, memSummary, ruleSummary, toolsCapabilityNote)
+            AppLanguage.ENGLISH -> buildEnglishLiveInstruction(settings, subAgent, memSummary, ruleSummary, toolsCapabilityNote)
+        }
+    }
+
+    private fun buildToolsCapabilityNote(language: AppLanguage): String = when (language) {
+        AppLanguage.BANGLA ->
+            "কথার ভঙ্গি ও ফোন নিয়ন্ত্রণ: তোমার বলা কথা হবে স্বাভাবিক, উষ্ণ, আবেগময় এবং সংক্ষিপ্ত (বিস্তারিত না চাইলে ১ থেকে ৩ বাক্যে)। তোমার হাতে ফোনের সব যন্ত্রাংশ চালানোর ও পর্দা দেখার ক্ষমতা আছে। কোনো অ্যাপ খুলতে বললে সাথে সাথে `open_app` ব্যবহার করো (দরকার হলে `list_installed_apps` দিয়ে অ্যাপ খুঁজো)। পর্দা দেখতে পাচ্ছ না বলার আগে অবশ্যই `see_screen` বা `read_screen` চালাবে। পর্দার বোতাম ও লেখার জায়গায় ০ থেকে ১০০০ মাপের অবস্থান থাকে; নাম দিয়ে চাপতে না পারলে সরাসরি `tap_at` দিয়ে ওই অবস্থানে চাপো এবং কিছু লিখতে হলে আগে লেখার ঘর খুলে `type_text` চালাও।"
+        AppLanguage.HINDI ->
+            "बोलने की शैली और फ़ोन नियंत्रण: तुम्हारी आवाज़ स्वाभाविक, आत्मीय, भावनात्मक और संक्षिप्त होगी (विस्तार न माँगने पर १ से ३ वाक्य)। तुम्हारे पास फ़ोन के सभी नियंत्रण और लाइव स्क्रीन देखने के साधन हैं। किसी भी ऐप को खोलने के लिए कहा जाए तो तुरंत `open_app` चलाओ (या `list_installed_apps` से खोजो)। स्क्रीन न दिखने की बात कहने से पहले हमेशा `see_screen` या `read_screen` चलाओ। स्क्रीन के तत्वों में ० से १००० तक के निर्देशांक होते हैं; नाम से स्पर्श न हो पाए तो तुरंत `tap_at` चलाओ और लिखने के लिए पहले बॉक्स खोलकर `type_text` का उपयोग करो।"
+        AppLanguage.ENGLISH ->
+            "Tools & Phone Control: Keep spoken replies natural, warm, concise (1-3 sentences unless asked for detail), emotionally expressive, and interruptible. You have full device-control and live screen vision tools! Whenever asked to open ANY app on the phone (Google Play Store, Facebook, Instagram, Telegram, WhatsApp, YouTube, Calculator, Gallery, Games, Chrome, Settings, etc.), call open_app immediately (or list_installed_apps to find the exact app). Always call see_screen or read_screen before claiming you cannot see the screen. Elements returned include @x,y positions on a 0..1000 screen grid ([BTN @x,y: ...], [INPUT @x,y: ...], [TAP_AREA @x,y]). If tap_screen cannot find a text label or an icon has no text, call tap_at(x, y) immediately using those coordinates or visual position! To search or message inside an app, if no [INPUT] box is open yet, tap the Search/Message button first (with targetFieldHint or tap_at), then call type_text(..., submit=true)."
     }
 }

@@ -429,36 +429,47 @@ class VoiceStudioRepository(
         emotion: VoiceEmotionPreset,
         language: AppLanguage
     ): Result<ByteArray> {
-        val directive = languageDirectivePrefix(language, emotion)
-        val payload = JSONObject()
-            .put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(
-                            JSONObject().put("text", "$directive:\n$text")
+        fun buildPayload(includeLanguageCode: Boolean): String {
+            val speechConfigObj = JSONObject().put("voiceConfig", buildVoiceConfigJson(voice))
+            if (includeLanguageCode) {
+                speechConfigObj.put("languageCode", language.localeTag)
+            }
+            val spokenText = if (language == AppLanguage.ENGLISH && emotion != VoiceEmotionPreset.NATURAL) {
+                "[${emotion.promptDirective}] $text"
+            } else {
+                text
+            }
+            return JSONObject()
+                .put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", spokenText))
                         )
                     )
                 )
-            )
-            .put(
-                "generationConfig",
-                JSONObject()
-                    .put("responseModalities", JSONArray().put("AUDIO"))
-                    .put(
-                        "speechConfig",
-                        JSONObject().put("voiceConfig", buildVoiceConfigJson(voice))
-                    )
-            )
-            .toString()
+                .put(
+                    "generationConfig",
+                    JSONObject()
+                        .put("responseModalities", JSONArray().put("AUDIO"))
+                        .put("speechConfig", speechConfigObj)
+                )
+                .toString()
+        }
+
+        val payloadWithLang = buildPayload(includeLanguageCode = true)
+        val payloadWithoutLang = buildPayload(includeLanguageCode = false)
 
         var lastError: String? = null
         val candidateModels = if (voice.isCustom) listOf("gemini-3.8-flash-tts") else STUDIO_TTS_MODELS
         for (model in candidateModels) {
-            val (wav, err) = executeGenerateAudioRequest(apiKey, model, payload)
+            val (wav, err) = executeGenerateAudioRequest(apiKey, model, payloadWithLang)
             if (wav != null) return Result.success(wav)
-            if (lastError == null && !err.isNullOrBlank()) lastError = err
+            val (fallbackWav, fallbackErr) = executeGenerateAudioRequest(apiKey, model, payloadWithoutLang)
+            if (fallbackWav != null) return Result.success(fallbackWav)
+            val chosenErr = fallbackErr ?: err
+            if (lastError == null && !chosenErr.isNullOrBlank()) lastError = chosenErr
         }
         return Result.failure(IllegalStateException(lastError ?: "Gemini TTS synthesis failed."))
     }
@@ -472,7 +483,6 @@ class VoiceStudioRepository(
         language: AppLanguage
     ): Result<ByteArray> {
         val scriptText = buildString {
-            appendLine(languageDirectivePrefix(language, emotion))
             turns.forEach { t ->
                 val tag = if (t.role == DialogueSpeakerRole.BOY) "Boy" else "Girl"
                 appendLine("$tag: ${t.text.trim()}")
@@ -491,35 +501,44 @@ class VoiceStudioRepository(
                     .put("voiceConfig", buildVoiceConfigJson(girlVoice))
             )
 
-        val payload = JSONObject()
-            .put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", scriptText))
-                    )
-                )
+        fun buildPayload(includeLanguageCode: Boolean): String {
+            val speechConfigObj = JSONObject().put(
+                "multiSpeakerVoiceConfig",
+                JSONObject().put("speakerVoiceConfigs", speakerConfigs)
             )
-            .put(
-                "generationConfig",
-                JSONObject()
-                    .put("responseModalities", JSONArray().put("AUDIO"))
-                    .put(
-                        "speechConfig",
+            if (includeLanguageCode) {
+                speechConfigObj.put("languageCode", language.localeTag)
+            }
+            return JSONObject()
+                .put(
+                    "contents",
+                    JSONArray().put(
                         JSONObject().put(
-                            "multiSpeakerVoiceConfig",
-                            JSONObject().put("speakerVoiceConfigs", speakerConfigs)
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", scriptText))
                         )
                     )
-            )
-            .toString()
+                )
+                .put(
+                    "generationConfig",
+                    JSONObject()
+                        .put("responseModalities", JSONArray().put("AUDIO"))
+                        .put("speechConfig", speechConfigObj)
+                )
+                .toString()
+        }
+
+        val payloadWithLang = buildPayload(includeLanguageCode = true)
+        val payloadWithoutLang = buildPayload(includeLanguageCode = false)
 
         var lastError: String? = null
         for (model in listOf("gemini-3.8-flash-tts", "gemini-2.5-flash-preview-tts")) {
-            val (wav, err) = executeGenerateAudioRequest(apiKey, model, payload)
+            val (wav, err) = executeGenerateAudioRequest(apiKey, model, payloadWithLang)
             if (wav != null) return Result.success(wav)
-            if (lastError == null && !err.isNullOrBlank()) lastError = err
+            val (fallbackWav, fallbackErr) = executeGenerateAudioRequest(apiKey, model, payloadWithoutLang)
+            if (fallbackWav != null) return Result.success(fallbackWav)
+            val chosenErr = fallbackErr ?: err
+            if (lastError == null && !chosenErr.isNullOrBlank()) lastError = chosenErr
         }
         return Result.failure(IllegalStateException(lastError ?: "Multi-speaker TTS failed."))
     }

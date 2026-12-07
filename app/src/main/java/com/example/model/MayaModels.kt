@@ -136,6 +136,42 @@ enum class SubAgentRole(
         specializationPrompt = "Be ultra-concise and action-oriented: break down commands into concrete phone actions, drafts, or checklists."
     );
 
+    fun localizedTitle(language: AppLanguage): String = when (language) {
+        AppLanguage.BANGLA -> when (this) {
+            GENERAL -> "মায়া মূল সহায়ক"
+            CODING_ARCHITECT -> "কোডিং ও অ্যাপ স্থপতি"
+            STUDY_RESEARCH -> "গবেষণা ও পড়াশোনার শিক্ষক"
+            CREATIVE_STUDIO -> "সৃজনশীল ও শায়রি পরিচালক"
+            PHONE_COMMANDER -> "ফোন ও অটোমেশন সহায়ক"
+        }
+        AppLanguage.HINDI -> when (this) {
+            GENERAL -> "माया मुख्य सहायक"
+            CODING_ARCHITECT -> "कोडिंग और ऐप आर्किटेक्ट"
+            STUDY_RESEARCH -> "शोध और अध्ययन शिक्षक"
+            CREATIVE_STUDIO -> "रचनात्मक और शायरी निर्देशक"
+            PHONE_COMMANDER -> "फ़ोन और ऑटोमेशन सहायक"
+        }
+        AppLanguage.ENGLISH -> title
+    }
+
+    fun localizedPrompt(language: AppLanguage): String = when (language) {
+        AppLanguage.BANGLA -> when (this) {
+            GENERAL -> "সকল কাজের সুষম ব্যক্তিগত সঙ্গী হিসেবে আন্তরিক কথোপকথন, স্মৃতি রক্ষা এবং দৈনন্দিন কাজে সাহায্য করো।"
+            CODING_ARCHITECT -> "পরিষ্কার ও কার্যকর প্রোগ্রামিং কোড, সঠিক কাঠামো, সূক্ষ্ম ত্রুটি সমাধান এবং সহজ ধাপে সমাধানকে অগ্রাধিকার দাও।"
+            STUDY_RESEARCH -> "যেকোনো বিষয় সহজ উদাহরণ, গোছানো মূল পয়েন্ট এবং অনুশীলন প্রশ্নের মাধ্যমে পরিষ্কারভাবে বোঝাও।"
+            CREATIVE_STUDIO -> "গভীর আবেগময় গল্প, কবিতা, শায়রি, ক্যাপশন এবং কল্পনাপ্রসূত বর্ণনা তৈরি করো।"
+            PHONE_COMMANDER -> "অত্যন্ত সংক্ষিপ্ত ও কাজের কথা বলো এবং নির্দেশ অনুযায়ী দ্রুত ফোনের কাজ, খসড়া বা তালিকা তৈরি করো।"
+        }
+        AppLanguage.HINDI -> when (this) {
+            GENERAL -> "संतुलित व्यक्तिगत साथी के रूप में आत्मीय बातचीत, यादें सहेजने और दैनिक कार्यों में मदद करो।"
+            CODING_ARCHITECT -> "साफ़ और चलने योग्य कोड, स्पष्ट ढाँचा, बारीक त्रुटियाँ और चरणबद्ध समाधान को प्राथमिकता दो।"
+            STUDY_RESEARCH -> "विषयों को सरल उदाहरणों, व्यवस्थित मुख्य बिंदुओं और अभ्यास प्रश्नों के साथ स्पष्ट रूप से समझाओ।"
+            CREATIVE_STUDIO -> "जीवंत, भावनात्मक रूप से गहरी कहानियाँ, कविता, शायरी और रचनात्मक पटकथाएँ लिखो।"
+            PHONE_COMMANDER -> "अत्यंत संक्षिप्त और कार्य-केंद्रित रहो तथा निर्देशों के अनुसार त्वरित फ़ोन कार्य या ड्राफ्ट तैयार करो।"
+        }
+        AppLanguage.ENGLISH -> specializationPrompt
+    }
+
     companion object {
         fun fromId(id: String): SubAgentRole =
             entries.firstOrNull { it.id == id } ?: GENERAL

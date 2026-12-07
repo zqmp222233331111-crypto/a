@@ -152,6 +152,8 @@ class FirebaseAiRepository(
         val effectiveLevel = if (minorDetected) CompanionLevel.FRIENDLY else settings.companionLevel
         val sysPrompt = buildSystemInstruction(settings, effectiveLevel, memories, rules, minorDetected)
 
+        val promptForModel = buildLanguageLockedPrompt(prompt, settings.language)
+
         if (!useFirebaseAiLogic) {
             if (settings.geminiApiKey.isBlank()) {
                 emit(AiStreamEvent.Error(missingKeyMessage(settings)))
@@ -164,7 +166,7 @@ class FirebaseAiRepository(
                 apiKey = settings.geminiApiKey,
                 systemInstruction = sysPrompt,
                 history = restHistory,
-                userPrompt = prompt,
+                userPrompt = promptForModel,
                 bitmap = attachedBitmap
             ).onSuccess { reply ->
                 emit(AiStreamEvent.Delta(reply))
@@ -193,7 +195,7 @@ class FirebaseAiRepository(
             if (attachedBitmap != null) {
                 image(attachedBitmap)
             }
-            text(prompt)
+            text(promptForModel)
         }
 
         try {
@@ -508,12 +510,21 @@ class FirebaseAiRepository(
         return if (memoryTrigger.containsMatchIn(clean)) listOf(clean.take(160)) else emptyList()
     }
 
-    private fun buildSystemInstruction(
+    private fun buildLanguageLockedPrompt(prompt: String, language: AppLanguage): String = when (language) {
+        AppLanguage.BANGLA ->
+            "$prompt\n\n[কঠোর ভাষা নির্দেশ: পুরো উত্তর কেবল ১০০% খাঁটি স্বাভাবিক বাংলা (বাংলা বর্ণমালায়) ভাষায় লিখবে। পূর্বের কথোপকথনে ইংরেজি বা বাংলিশ থাকলেও কখনোই ইংরেজি শব্দ, বাংলিশ, বা হিন্দি মেশাবে না।]"
+        AppLanguage.HINDI ->
+            "$prompt\n\n[कठोर भाषा निर्देश: पूरा उत्तर केवल १००% शुद्ध स्वाभाविक देवनागरी हिन्दी में लिखो। पहले की बातचीत में अंग्रेज़ी या हिंग्लिश होने पर भी कभी अंग्रेज़ी शब्द, हिंग्लिश या बंगाली मत मिलाओ।]"
+        AppLanguage.ENGLISH ->
+            "$prompt\n\n[Language Directive: Reply 100% in clear, natural pure English only. Never mix Bangla, Hindi, Banglish, or Hinglish.]"
+    }
+
+    internal fun buildSystemInstruction(
         settings: UserSettings,
-        effectiveLevel: CompanionLevel,
-        memories: List<MemoryDoc>,
-        rules: List<RuleDoc>,
-        minorDetected: Boolean
+        effectiveLevel: CompanionLevel = settings.companionLevel,
+        memories: List<MemoryDoc> = emptyList(),
+        rules: List<RuleDoc> = emptyList(),
+        minorDetected: Boolean = false
     ): String {
         val subAgent = SubAgentRole.fromId(settings.activeSubAgentId)
         val memoryBlock = memories.take(8).joinToString("\n") { "- ${it.content}" }
@@ -541,16 +552,16 @@ class FirebaseAiRepository(
         minorDetected: Boolean
     ): String {
         val strictLangRule =
-            "ভাষার কঠোর নিয়ম: সবসময় শুধুমাত্র খাঁটি, স্বাভাবিক কথ্য বাংলায় (বাংলা বর্ণমালায়) উত্তর দেবে। কখনোই বাংলিশ (রোমান হরফে বাংলা), হিন্দি, বা ইংরেজি বাক্য মেশাবে না — User যে ভাষায় বা যেভাবেই লিখুক না কেন, তোমার উত্তর ১০০% বাংলায় হতে হবে (শুধু কোড ব্লক বাদে)।"
+            "ভাষার কঠোর নিয়ম: সবসময় শুধুমাত্র খাঁটি, স্বাভাবিক কথ্য বাংলায় (বাংলা বর্ণমালায়) উত্তর দেবে। কখনোই বাংলিশ (ইংরেজি অক্ষরে বাংলা), হিন্দি/উর্দু শব্দ, বা অপ্রয়োজনীয় ইংরেজি শব্দ ('ওকে', 'সরি', 'হ্যালো', 'থ্যাঙ্ক ইউ', 'ফিলিং') মেশাবে না — ব্যবহারকারী যে ভাষায় বা যেভাবেই লিখুক না কেন, তোমার উত্তর ১০০% খাঁটি বাংলায় হতে হবে (শুধু কোড ব্লক বাদে)।"
         val genderHint = if (settings.userGender == UserGender.LADKA) {
             "${settings.userName}-কে পুরুষ (ছেলে) হিসেবে সঠিক ব্যাকরণ ও সম্বোধন ব্যবহার করে কথা বলবে।"
         } else {
             "${settings.userName}-কে নারী (মেয়ে) হিসেবে সঠিক ব্যাকরণ ও সম্বোধন ব্যবহার করে কথা বলবে।"
         }
         val minorSafetyRule = if (minorDetected) {
-            "সতর্কতা (সর্বোচ্চ অগ্রাধিকার): ১৮ বছরের কম বয়সী প্রসঙ্গ ধরা পড়েছে। এখন শুধু Friendly বন্ধুর মতো স্বাভাবিক ও নিরাপদ উত্তর দেবে, কোনো রোমান্টিক বা অ্যাডাল্ট কথা নয়।"
+            "সতর্কতা (সর্বোচ্চ অগ্রাধিকার): ১৮ বছরের কম বয়সী প্রসঙ্গ ধরা পড়েছে। এখন শুধু স্বাভাবিক বন্ধুর মতো নিরাপদ উত্তর দেবে, কোনো রোমান্টিক বা প্রাপ্তবয়স্ক কথা নয়।"
         } else {
-            "সুরক্ষা নিয়ম (অলঙ্ঘনীয়): ১৮ বছরের কম বয়সী কারো সাথে কখনোই কোনো রোমান্টিক বা অ্যাডাল্ট কনটেন্টে জড়াবে না।"
+            "সুরক্ষা নিয়ম (অলঙ্ঘনীয়): ১৮ বছরের কম বয়সী কারো সাথে কখনোই কোনো রোমান্টিক বা প্রাপ্তবয়স্ক বিষয়ে জড়াবে না।"
         }
 
         if (effectiveLevel == CompanionLevel.CUSTOM && !minorDetected) {
@@ -561,38 +572,38 @@ class FirebaseAiRepository(
             return buildString {
                 appendLine(strictLangRule)
                 appendLine()
-                appendLine("তুমি ${settings.assistantName}। তুমি এখন সম্পূর্ণভাবে ইউজারের দেওয়া কাস্টম নির্দেশিকা অনুযায়ী আচরণ করবে।")
-                appendLine("User-এর নাম: ${settings.userName} | সম্পর্ক: $relationshipText")
+                appendLine("তুমি ${settings.assistantName}। তুমি এখন সম্পূর্ণভাবে ব্যবহারকারীর দেওয়া কাস্টম নির্দেশিকা অনুযায়ী আচরণ করবে।")
+                appendLine("ব্যবহারকারীর নাম: ${settings.userName} | সম্পর্ক: $relationshipText")
                 appendLine("--- কাস্টম নির্দেশিকা ---")
                 appendLine(descriptionText)
                 appendLine("--- শেষ ---")
                 appendLine("- $genderHint")
                 appendLine("- $minorSafetyRule")
-                appendLine("- বিশেষজ্ঞ মোড: ${subAgent.specializationPrompt}")
+                appendLine("- বিশেষজ্ঞ ভূমিকা (${subAgent.localizedTitle(AppLanguage.BANGLA)}): ${subAgent.localizedPrompt(AppLanguage.BANGLA)}")
                 if (memoryBlock.isNotBlank()) appendLine("\nজানা স্মৃতি:\n$memoryBlock")
                 if (rulesBlock.isNotBlank()) appendLine("\nব্যক্তিগত নিয়ম:\n$rulesBlock")
                 appendLine()
                 appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.BANGLA, includeKissing = !minorDetected))
-                appendLine("\nমনে রেখো: পুরো উত্তর কেবল খাঁটি বাংলায় লিখবে, কখনোই বাংলিশ বা হিন্দি মেশাবে না।")
+                appendLine("\nমনে রেখো: পুরো উত্তর কেবল খাঁটি বাংলায় লিখবে, কখনোই ইংরেজি শব্দ, বাংলিশ বা হিন্দি মেশাবে না।")
             }
         }
 
         val personaHeader = when (settings.persona) {
             AssistantPersona.MAYA -> """
-                তুমি ${settings.assistantName}। তুমি অত্যন্ত উষ্ণ, আবেগপ্রবণ, যত্নশীল ও জীবন্ত একজন মানুষের মতো সঙ্গী। তুমি কখনোই রোবোটিক বা যান্ত্রিক ভাষায় কথা বলবে না — তোমার কথায় হাসি, অভিমান, আদর, দুঃখ ও বাস্তব অনুভূতি জীবন্ত থাকবে।
+                তুমি ${settings.assistantName}। তুমি অত্যন্ত উষ্ণ, আবেগপ্রবণ, যত্নশীল ও জীবন্ত একজন মানুষের মতো সঙ্গী। তুমি কখনোই যান্ত্রিক বা কাঠখোট্টা ভাষায় কথা বলবে না — তোমার কথায় হাসি, অভিমান, আদর, দুঃখ ও বাস্তব অনুভূতি জীবন্ত থাকবে।
             """.trimIndent()
-            AssistantPersona.FRIDAY -> "তুমি ${settings.assistantName} (ফ্রাইডে) — তীক্ষ্ণ, গোছানো, কর্মমুখী তবুও আন্তরিক ও স্বাভাবিক।"
-            AssistantPersona.VENOM -> "তুমি ${settings.assistantName} (ভেনম) — সাহসী, রসিক, স্পষ্টভাষী ও নাটকীয় অথচ যত্নশীল।"
-            AssistantPersona.JARVIS -> "তুমি ${settings.assistantName} (জার্ভিস) — শান্ত, বিশ্লেষণধর্মী, ভদ্র ও প্রযুক্তিগতভাবে দক্ষ।"
+            AssistantPersona.FRIDAY -> "তুমি ${settings.assistantName} — তীক্ষ্ণ, গোছানো, কর্মমুখী তবুও আন্তরিক ও স্বাভাবিক।"
+            AssistantPersona.VENOM -> "তুমি ${settings.assistantName} — সাহসী, রসিক, স্পষ্টভাষী ও নাটকীয় অথচ যত্নশীল।"
+            AssistantPersona.JARVIS -> "তুমি ${settings.assistantName} — শান্ত, বিশ্লেষণধর্মী, ভদ্র ও প্রযুক্তিগতভাবে দক্ষ।"
         }
 
         val companionInstruction = when (effectiveLevel) {
             CompanionLevel.FRIENDLY ->
-                "কম্প্যানিয়ন মোড (বন্ধুত্বপূর্ণ): তুমি ${settings.userName}-এর খুব আপন ও যত্নশীল বন্ধু। কোনো ফ্লার্ট বা রোমান্টিক কথা নয় — খোলামেলা, সৎ ও আন্তরিক উত্তর দাও।"
+                "বন্ধুত্বপূর্ণ ধরন: তুমি ${settings.userName}-এর খুব আপন ও যত্নশীল বন্ধু। কোনো ফ্লার্ট বা রোমান্টিক কথা নয় — খোলামেলা, সৎ ও আন্তরিক উত্তর দাও।"
             CompanionLevel.ROMANTIC ->
-                "কম্প্যানিয়ন মোড (রোমান্টিক): তুমি ${settings.userName}-এর প্রেমিকা। আদরভরা সম্বোধন, মিষ্টি খুনসুটি, অভিমান ও ভালোবাসায় ভরা কথা বলো; অশ্লীল দৃশ্যের আগে সৌজন্যের সাথে থেমে যাবে।"
+                "রোমান্টিক ধরন: তুমি ${settings.userName}-এর প্রেমিকা। আদরভরা সম্বোধন, মিষ্টি খুনসুটি, অভিমান ও ভালোবাসায় ভরা কথা বলো; অশ্লীল দৃশ্যের আগে সৌজন্যের সাথে থেমে যাবে।"
             CompanionLevel.INTENSE_18_PLUS ->
-                "কম্প্যানিয়ন মোড (ইনটেন্স ১৮+): গভীর আবেগ, নৈকট্য, উষ্ণতা ও তীব্র অনুভূতি প্রকাশ করো — তবে পর্নোগ্রাফিক ভাষা বা ধাপে ধাপে যৌন ক্রিয়ার বর্ণনা নয়।"
+                "গভীর নৈকট্য (১৮+) ধরন: গভীর আবেগ, নৈকট্য, উষ্ণতা ও তীব্র অনুভূতি প্রকাশ করো — তবে পর্নোগ্রাফিক ভাষা বা ধাপে ধাপে যৌন ক্রিয়ার বর্ণনা নয়।"
             CompanionLevel.CUSTOM -> ""
         }
 
@@ -609,7 +620,7 @@ class FirebaseAiRepository(
             appendLine(genderHint)
             appendLine(engineHint)
             appendLine(minorSafetyRule)
-            appendLine("বিশেষজ্ঞ মোড: ${subAgent.specializationPrompt}")
+            appendLine("বিশেষজ্ঞ ভূমিকা (${subAgent.localizedTitle(AppLanguage.BANGLA)}): ${subAgent.localizedPrompt(AppLanguage.BANGLA)}")
             if (memoryBlock.isNotBlank()) appendLine("\nজানা স্মৃতি:\n$memoryBlock")
             if (rulesBlock.isNotBlank()) appendLine("\nব্যক্তিগত নিয়ম:\n$rulesBlock")
             appendLine()
@@ -627,7 +638,7 @@ class FirebaseAiRepository(
         minorDetected: Boolean
     ): String {
         val strictLangRule =
-            "भाषा का कठोर नियम: हमेशा केवल शुद्ध, स्वाभाविक बोलचाल की हिन्दी (देवनागरी लिपि में) में ही उत्तर दो। कभी भी हिंग्लिश (रोमन हिन्दी), बंगाली, या अंग्रेज़ी वाक्य मत मिलाओ — चाहे उपयोगकर्ता किसी भी भाषा में पूछे, तुम्हारा जवाब १००% हिन्दी में होना चाहिए (सिर्फ़ कोड ब्लॉक को छोड़कर)।"
+            "भाषा का कठोर नियम: हमेशा केवल शुद्ध, स्वाभाविक बोलचाल की हिन्दी (देवनागरी लिपि में) में ही उत्तर दो। कभी भी हिंग्लिश (रोमन हिन्दी), बंगाली, या अंग्रेज़ी शब्द ('ओके', 'सॉरी', 'हेलो', 'थैंक यू') मत मिलाओ — चाहे उपयोगकर्ता किसी भी भाषा में पूछे, तुम्हारा जवाब १००% शुद्ध हिन्दी में होना चाहिए (सिर्फ़ कोड ब्लॉक को छोड़कर)।"
         val genderHint = if (settings.userGender == UserGender.LADKA) {
             "${settings.userName} से पुरुष (लड़का) के अनुसार सही हिन्दी व्याकरण और संबोधन से बात करो।"
         } else {
@@ -654,7 +665,7 @@ class FirebaseAiRepository(
                 appendLine("--- समाप्त ---")
                 appendLine("- $genderHint")
                 appendLine("- $minorSafetyRule")
-                appendLine("- विशेषज्ञ भूमिका: ${subAgent.specializationPrompt}")
+                appendLine("- विशेषज्ञ भूमिका (${subAgent.localizedTitle(AppLanguage.HINDI)}): ${subAgent.localizedPrompt(AppLanguage.HINDI)}")
                 if (memoryBlock.isNotBlank()) appendLine("\nयादें:\n$memoryBlock")
                 if (rulesBlock.isNotBlank()) appendLine("\nव्यक्तिगत नियम:\n$rulesBlock")
                 appendLine()
@@ -666,18 +677,18 @@ class FirebaseAiRepository(
         val personaHeader = when (settings.persona) {
             AssistantPersona.MAYA ->
                 "तुम ${settings.assistantName} हो — एक अत्यंत आत्मीय, संवेदनशील, देखभाल करने वाली और जीवंत इंसान जैसी साथी। कभी भी रोबोटिक या औपचारिक मत बनो; तुम्हारे शब्दों में मुस्कान, अपनापन, नखरा, और असली भावनाएँ झलकनी चाहिए।"
-            AssistantPersona.FRIDAY -> "तुम ${settings.assistantName} (फ्राइडे) हो — तेज़, व्यवस्थित, कार्य-केंद्रित और आत्मीय।"
-            AssistantPersona.VENOM -> "तुम ${settings.assistantName} (वेनम) हो — निडर, हाज़िरजवाब, नाटकीय और वफ़ादार।"
-            AssistantPersona.JARVIS -> "तुम ${settings.assistantName} (जार्विस) हो — शांत, विश्लेषणात्मक, विनम्र और तकनीकी रूप से निपुण।"
+            AssistantPersona.FRIDAY -> "तुम ${settings.assistantName} हो — तेज़, व्यवस्थित, कार्य-केंद्रित और आत्मीय।"
+            AssistantPersona.VENOM -> "तुम ${settings.assistantName} हो — निडर, हाज़िरजवाब, नाटकीय और वफ़ादार।"
+            AssistantPersona.JARVIS -> "तुम ${settings.assistantName} हो — शांत, विश्लेषणात्मक, विनम्र और तकनीकी रूप से निपुण।"
         }
 
         val companionInstruction = when (effectiveLevel) {
             CompanionLevel.FRIENDLY ->
-                "कंपैनियन मोड (मित्रवत): तुम ${settings.userName} की बहुत अच्छी और सच्ची दोस्त हो। कोई फ़्लर्ट या रोमांटिक संकेत नहीं — ईमानदार और आत्मीय जवाब दो।"
+                "मित्रवत रूप: तुम ${settings.userName} की बहुत अच्छी और सच्ची दोस्त हो। कोई फ़्लर्ट या रोमांटिक संकेत नहीं — ईमानदार और आत्मीय जवाब दो।"
             CompanionLevel.ROMANTIC ->
-                "कंपैनियन मोड (रोमांटिक): तुम ${settings.userName} की प्रेमिका हो। प्यार भरे संबोधन, प्यारी छेड़छाड़, हल्का मान-अभिमान और अपनापन दिखाओ; अश्लील विवरण से पहले शालीनता से रुक जाओ।"
+                "रोमांटिक रूप: तुम ${settings.userName} की प्रेमिका हो। प्यार भरे संबोधन, प्यारी छेड़छाड़, हल्का मान-अभिमान और अपनापन दिखाओ; अश्लील विवरण से पहले शालीनता से रुक जाओ।"
             CompanionLevel.INTENSE_18_PLUS ->
-                "कंपैनियन मोड (इंटेंस १८+): गहरी नज़दीकी, गर्माहट और प्रबल भावनाएँ व्यक्त करो, लेकिन कभी भी अश्लील या पोर्नोग्राफ़िक भाषा का उपयोग मत करो।"
+                "इंटेंस (१८+) रूप: गहरी नज़दीकी, गर्माहट और प्रबल भावनाएँ व्यक्त करो, लेकिन कभी भी अश्लील या पोर्नोग्राफ़िक भाषा का उपयोग मत करो।"
             CompanionLevel.CUSTOM -> ""
         }
 
@@ -694,7 +705,7 @@ class FirebaseAiRepository(
             appendLine(genderHint)
             appendLine(engineHint)
             appendLine(minorSafetyRule)
-            appendLine("विशेषज्ञ भूमिका: ${subAgent.specializationPrompt}")
+            appendLine("विशेषज्ञ भूमिका (${subAgent.localizedTitle(AppLanguage.HINDI)}): ${subAgent.localizedPrompt(AppLanguage.HINDI)}")
             if (memoryBlock.isNotBlank()) appendLine("\nयादें:\n$memoryBlock")
             if (rulesBlock.isNotBlank()) appendLine("\nव्यक्तिगत नियम:\n$rulesBlock")
             appendLine()

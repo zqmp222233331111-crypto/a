@@ -111,9 +111,35 @@ class ExampleUnitTest {
         val enFull = com.example.data.ai.EmotionalExpressionPrompt.forLanguage(AppLanguage.ENGLISH, includeKissing = true)
         val bnSafe = com.example.data.ai.EmotionalExpressionPrompt.forLanguage(AppLanguage.BANGLA, includeKissing = false)
 
-        assertTrue(bnFull.contains("Kissing") && bnFull.contains("Jealous") && bnFull.contains("হাসি") && bnFull.contains("কান্না"))
-        assertTrue(hiFull.contains("Kissing") && hiFull.contains("Jealous") && hiFull.contains("हँसी") && hiFull.contains("रोना"))
+        assertTrue(bnFull.contains("চুমু") && bnFull.contains("ঈর্ষা") && bnFull.contains("হাসি") && bnFull.contains("কান্না"))
+        assertTrue(!bnFull.contains("Kissing") && !bnFull.contains("Jealous"))
+        assertTrue(hiFull.contains("चूमना") && hiFull.contains("ईर्ष्या") && hiFull.contains("हँसी") && hiFull.contains("रोना"))
+        assertTrue(!hiFull.contains("Kissing") && !hiFull.contains("Jealous"))
         assertTrue(enFull.contains("Kissing") && enFull.contains("Jealousy") && enFull.contains("Laughter") && enFull.contains("Crying"))
-        assertTrue(!bnSafe.contains("Kissing") && bnSafe.contains("হাসি") && bnSafe.contains("কান্না"))
+        assertTrue(!bnSafe.contains("চুমু") && bnSafe.contains("হাসি") && bnSafe.contains("কান্না"))
+    }
+
+    @Test
+    fun banglaAndHindiSystemInstructionsContainNoEnglishProseLeaks() {
+        val repo = com.example.data.ai.FirebaseAiRepository(useFirebaseAiLogic = false)
+        val bnSettings = com.example.model.UserSettings(
+            userName = "রাহুল",
+            assistantName = "মায়া",
+            language = AppLanguage.BANGLA
+        )
+        val hiSettings = com.example.model.UserSettings(
+            userName = "राहुल",
+            assistantName = "माया",
+            language = AppLanguage.HINDI
+        )
+
+        val bnPrompt = repo.buildSystemInstruction(bnSettings)
+        val hiPrompt = repo.buildSystemInstruction(hiSettings)
+
+        assertTrue(bnPrompt.contains("খাঁটি") && bnPrompt.contains("বাংলায়"))
+        assertTrue(!bnPrompt.contains("Act as the primary balanced") && !bnPrompt.contains("User-এর") && !bnPrompt.contains("Friendly"))
+
+        assertTrue(hiPrompt.contains("शुद्ध") && hiPrompt.contains("हिन्दी"))
+        assertTrue(!hiPrompt.contains("Act as the primary balanced") && !hiPrompt.contains("Companion Mode"))
     }
 }

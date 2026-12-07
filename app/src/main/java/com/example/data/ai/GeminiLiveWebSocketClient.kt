@@ -63,6 +63,7 @@ class GeminiLiveWebSocketClient(
     private val setupDone = AtomicBoolean(false)
     private val muted = AtomicBoolean(false)
     private val serverTurnDone = AtomicBoolean(true)
+    private var retriedWithoutLangCode = false
     private var retriedFallback = false
     private var currentSettings = UserSettings()
     private var currentInstruction = ""
@@ -71,6 +72,7 @@ class GeminiLiveWebSocketClient(
         stop()
         currentSettings = settings
         currentInstruction = systemInstruction
+        retriedWithoutLangCode = false
         retriedFallback = false
         active.set(true)
         setupDone.set(false)
@@ -90,7 +92,7 @@ class GeminiLiveWebSocketClient(
             )
             return
         }
-        openWebSocket(key, LIVE_WS_MODEL_PRIMARY)
+        openWebSocket(key, LIVE_WS_MODEL_PRIMARY, includeLanguageCode = true)
     }
 
     fun setMuted(isMuted: Boolean) {
@@ -157,7 +159,7 @@ class GeminiLiveWebSocketClient(
         audioTrack = null
     }
 
-    private fun openWebSocket(apiKey: String, modelName: String) {
+    private fun openWebSocket(apiKey: String, modelName: String, includeLanguageCode: Boolean) {
         if (!active.get()) return
         val url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=$apiKey"
         val request = Request.Builder().url(url).build()
@@ -167,7 +169,7 @@ class GeminiLiveWebSocketClient(
                     ws.close(1000, "Stopped")
                     return
                 }
-                val setupPayload = buildSetupJson(modelName, currentSettings, currentInstruction)
+                val setupPayload = buildSetupJson(modelName, currentSettings, currentInstruction, includeLanguageCode)
                 ws.send(setupPayload)
             }
 
@@ -185,10 +187,16 @@ class GeminiLiveWebSocketClient(
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                if (active.get() && !setupDone.get() && includeLanguageCode && !retriedWithoutLangCode) {
+                    retriedWithoutLangCode = true
+                    Log.w(WS_TAG, "Setup with languageCode closed ($code: $reason); retrying primary without explicit languageCode")
+                    openWebSocket(apiKey, LIVE_WS_MODEL_PRIMARY, includeLanguageCode = false)
+                    return
+                }
                 if (active.get() && !setupDone.get() && !retriedFallback) {
                     retriedFallback = true
                     Log.w(WS_TAG, "Primary Live model closed ($code: $reason); trying fallback native-audio model")
-                    openWebSocket(apiKey, LIVE_WS_MODEL_FALLBACK)
+                    openWebSocket(apiKey, LIVE_WS_MODEL_FALLBACK, includeLanguageCode = false)
                     return
                 }
                 if (active.get()) {
@@ -211,9 +219,14 @@ class GeminiLiveWebSocketClient(
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 Log.e(WS_TAG, "WebSocket failure", t)
+                if (active.get() && !setupDone.get() && includeLanguageCode && !retriedWithoutLangCode) {
+                    retriedWithoutLangCode = true
+                    openWebSocket(apiKey, LIVE_WS_MODEL_PRIMARY, includeLanguageCode = false)
+                    return
+                }
                 if (active.get() && !setupDone.get() && !retriedFallback) {
                     retriedFallback = true
-                    openWebSocket(apiKey, LIVE_WS_MODEL_FALLBACK)
+                    openWebSocket(apiKey, LIVE_WS_MODEL_FALLBACK, includeLanguageCode = false)
                     return
                 }
                 if (active.get()) {
@@ -334,9 +347,9 @@ class GeminiLiveWebSocketClient(
     private fun sendInitialGreetingTrigger(ws: WebSocket) {
         val greetingPrompt = when (currentSettings.language) {
             AppLanguage.BANGLA ->
-                "লাইভ কল যুক্ত হয়েছে! এখনই ${currentSettings.userName}-কে শুধুমাত্র স্বাভাবিক, খাঁটি বাংলায় ১টি সংক্ষিপ্ত ও উষ্ণ বাক্যে শুভেচ্ছা জানাও। কোনো ইংরেজি বা হিন্দি মেশাবে না।"
+                "লাইভ কল যুক্ত হয়েছে! এখনই ${currentSettings.userName}-কে শুধুমাত্র স্বাভাবিক, খাঁটি ও স্পষ্ট বাঙালি উচ্চারণে (bn-BD) ১টি সংক্ষিপ্ত ও উষ্ণ বাংলা বাক্যে শুভেচ্ছা জানাও। কোনো ইংরেজি বা হিন্দি মেশাবে না।"
             AppLanguage.HINDI ->
-                "लाइव कॉल जुड़ गई है! अभी ${currentSettings.userName} को केवल स्वाभाविक, शुद्ध हिन्दी में १ छोटे और आत्मीय वाक्य में अभिवादन करो। कोई अंग्रेज़ी या बंगाली मत मिलाना।"
+                "लाइव कॉल जुड़ गई है! अभी ${currentSettings.userName} को केवल स्वाभाविक, शुद्ध हिन्दी उच्चारण (hi-IN) में १ छोटे और आत्मीय वाक्य में अभिवादन करो। कोई अंग्रेज़ी या बंगाली मत मिलाना।"
             AppLanguage.ENGLISH ->
                 "Live call connected! Greet ${currentSettings.userName} warmly right now in 1 short, natural sentence strictly in pure English only."
         }
@@ -487,7 +500,8 @@ class GeminiLiveWebSocketClient(
     private fun buildSetupJson(
         modelName: String,
         settings: UserSettings,
-        systemInstruction: String
+        systemInstruction: String,
+        includeLanguageCode: Boolean
     ): String {
         val voiceName = VoiceCatalog.byId(settings.selectedVoiceId).geminiVoiceName
         val declarations = JSONArray().apply {
@@ -515,6 +529,17 @@ class GeminiLiveWebSocketClient(
             put(fnDecl("add_journal_note", "Save a quick note in Journal.", propStr("title", "Title"), propStr("content", "Note content")))
         }
 
+        val speechConfigObj = JSONObject().put(
+            "voiceConfig",
+            JSONObject().put(
+                "prebuiltVoiceConfig",
+                JSONObject().put("voiceName", voiceName)
+            )
+        )
+        if (includeLanguageCode) {
+            speechConfigObj.put("languageCode", settings.language.localeTag)
+        }
+
         return JSONObject().put(
             "setup",
             JSONObject()
@@ -523,16 +548,7 @@ class GeminiLiveWebSocketClient(
                     "generationConfig",
                     JSONObject()
                         .put("responseModalities", JSONArray().put("AUDIO"))
-                        .put(
-                            "speechConfig",
-                            JSONObject().put(
-                                "voiceConfig",
-                                JSONObject().put(
-                                    "prebuiltVoiceConfig",
-                                    JSONObject().put("voiceName", voiceName)
-                                )
-                            )
-                        )
+                        .put("speechConfig", speechConfigObj)
                 )
                 .put(
                     "systemInstruction",

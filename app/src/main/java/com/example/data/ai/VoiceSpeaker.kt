@@ -91,8 +91,13 @@ class VoiceSpeaker(
         onError: (String) -> Unit = {},
         onFinished: () -> Unit = {}
     ) {
+        val codeReplacement = when (language) {
+            AppLanguage.BANGLA -> "কোড তৈরি হয়েছে।"
+            AppLanguage.HINDI -> "कोड तैयार हो गया है।"
+            AppLanguage.ENGLISH -> "Code block generated."
+        }
         val cleanedText = text
-            .replace(Regex("```[\\s\\S]*?```"), "Code block generated.")
+            .replace(Regex("```[\\s\\S]*?```"), codeReplacement)
             .replace(Regex("[*_#`]+"), "")
             .trim()
             .take(1500)
@@ -283,44 +288,47 @@ class VoiceSpeaker(
         companionLevel: CompanionLevel
     ): ByteArray? = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
-        val stylePrefix = buildStylePrompt(voiceProfile, persona, companionLevel)
-        val langInstruction = when (language) {
-            AppLanguage.BANGLA -> "Speak strictly in natural Bengali (bn-BD) accent and pronunciation with $stylePrefix tone"
-            AppLanguage.HINDI -> "Speak strictly in natural Hindi (hi-IN) accent and pronunciation with $stylePrefix tone"
-            AppLanguage.ENGLISH -> "Speak strictly in natural English (en-US) with $stylePrefix tone"
-        }
-        val payload = JSONObject()
-            .put(
-                "contents",
-                JSONArray().put(
-                    JSONObject().put(
-                        "parts",
-                        JSONArray().put(JSONObject().put("text", "$langInstruction: $text"))
-                    )
+        fun buildPayload(includeLanguageCode: Boolean): String {
+            val speechConfigObj = JSONObject().put(
+                "voiceConfig",
+                JSONObject().put(
+                    "prebuiltVoiceConfig",
+                    JSONObject().put("voiceName", voiceProfile.geminiVoiceName)
                 )
             )
-            .put(
-                "generationConfig",
-                JSONObject()
-                    .put("responseModalities", JSONArray().put("AUDIO"))
-                    .put(
-                        "speechConfig",
+            if (includeLanguageCode) {
+                speechConfigObj.put("languageCode", language.localeTag)
+            }
+            return JSONObject()
+                .put(
+                    "contents",
+                    JSONArray().put(
                         JSONObject().put(
-                            "voiceConfig",
-                            JSONObject().put(
-                                "prebuiltVoiceConfig",
-                                JSONObject().put("voiceName", voiceProfile.geminiVoiceName)
-                            )
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", text))
                         )
                     )
-            )
-            .toString()
+                )
+                .put(
+                    "generationConfig",
+                    JSONObject()
+                        .put("responseModalities", JSONArray().put("AUDIO"))
+                        .put("speechConfig", speechConfigObj)
+                )
+                .toString()
+        }
+
+        val payloadWithLang = buildPayload(includeLanguageCode = true)
+        val payloadWithoutLang = buildPayload(includeLanguageCode = false)
 
         var firstError: String? = null
         for (model in REST_TTS_MODELS_PRIORITY) {
-            val (audio, err) = callRestTts(cleanKey, model, payload)
+            val (audio, err) = callRestTts(cleanKey, model, payloadWithLang)
             if (audio != null) return@withContext audio
-            if (firstError == null && !err.isNullOrBlank()) firstError = err
+            val (fallbackAudio, fallbackErr) = callRestTts(cleanKey, model, payloadWithoutLang)
+            if (fallbackAudio != null) return@withContext fallbackAudio
+            val candidateErr = fallbackErr ?: err
+            if (firstError == null && !candidateErr.isNullOrBlank()) firstError = candidateErr
         }
         if (!firstError.isNullOrBlank()) {
             throw IllegalStateException(firstError)

@@ -142,4 +142,85 @@ class ExampleUnitTest {
         assertTrue(hiPrompt.contains("शुद्ध") && hiPrompt.contains("हिन्दी"))
         assertTrue(!hiPrompt.contains("Act as the primary balanced") && !hiPrompt.contains("Companion Mode"))
     }
+
+    @Test
+    fun companionModesAreDistinctAndContainNoBreakingSpeechInstructions() {
+        val repo = com.example.data.ai.FirebaseAiRepository(useFirebaseAiLogic = false)
+        val forbiddenSpeechPhrases = listOf(
+            "ভেঙে ভেঙে", "গলা ভেঙে", "কথা আটকে", "ভাঙা ভাঙা",
+            "भर्रा", "अटक", "voice cracks", "words break off", "stumble"
+        )
+
+        val bnFriendly = repo.buildSystemInstruction(
+            com.example.model.UserSettings(
+                userName = "রাহুল",
+                assistantName = "মায়া",
+                language = AppLanguage.BANGLA,
+                companionLevel = com.example.model.CompanionLevel.FRIENDLY
+            )
+        )
+        val bnRomantic = repo.buildSystemInstruction(
+            com.example.model.UserSettings(
+                userName = "রাহুল",
+                assistantName = "মায়া",
+                language = AppLanguage.BANGLA,
+                companionLevel = com.example.model.CompanionLevel.ROMANTIC
+            )
+        )
+        val bnIntense = repo.buildSystemInstruction(
+            com.example.model.UserSettings(
+                userName = "রাহুল",
+                assistantName = "মায়া",
+                language = AppLanguage.BANGLA,
+                companionLevel = com.example.model.CompanionLevel.INTENSE_18_PLUS
+            )
+        )
+
+        assertNotEquals(bnFriendly, bnRomantic)
+        assertNotEquals(bnRomantic, bnIntense)
+        assertNotEquals(bnFriendly, bnIntense)
+
+        // Friendly must never get kissing/jealousy instructions
+        assertTrue(bnFriendly.contains("বন্ধুত্বপূর্ণ মোডে"))
+        assertTrue(!bnFriendly.contains("চুমু ও নৈকট্য") && !bnFriendly.contains("ঈর্ষা ও অভিমান"))
+
+        // Romantic & Intense get distinct intensity levels
+        assertTrue(bnRomantic.contains("রোমান্টিক মোডে") && bnRomantic.contains("চুমু ও নৈকট্য"))
+        assertTrue(bnIntense.contains("ইনটেন্স (১৮+) মোডে") && bnIntense.contains("শারীরিক নৈকট্য") && bnIntense.contains("ঘন নিঃশ্বাসের"))
+
+        // Zero breaking/choppy speech instructions across all 3 languages and modes
+        val allPrompts = buildList {
+            add(bnFriendly)
+            add(bnRomantic)
+            add(bnIntense)
+            for (lang in AppLanguage.entries) {
+                for (level in listOf(
+                    com.example.model.CompanionLevel.FRIENDLY,
+                    com.example.model.CompanionLevel.ROMANTIC,
+                    com.example.model.CompanionLevel.INTENSE_18_PLUS
+                )) {
+                    add(com.example.data.ai.EmotionalExpressionPrompt.companionModeBlock(lang, level, "Maya", "Rahul"))
+                    add(com.example.data.ai.EmotionalExpressionPrompt.forLanguage(lang, level, includeKissing = true))
+                }
+            }
+        }
+        for (prompt in allPrompts) {
+            for (phrase in forbiddenSpeechPhrases) {
+                assertTrue("Found forbidden phrase '$phrase'", !prompt.contains(phrase, ignoreCase = true))
+            }
+        }
+    }
+
+    @Test
+    fun banglaAndHindiCompanionTitlesHaveNoEnglishSuffixes() {
+        val bn = mayaStringsFor(AppLanguage.BANGLA)
+        val hi = mayaStringsFor(AppLanguage.HINDI)
+        for (level in com.example.model.CompanionLevel.entries) {
+            val bnTitle = bn.companionTitle(level)
+            val hiTitle = hi.companionTitle(level)
+            assertTrue(!bnTitle.contains("Friendly") && !bnTitle.contains("Romantic") && !bnTitle.contains("Custom"))
+            assertTrue(!hiTitle.contains("Friendly") && !hiTitle.contains("Romantic") && !hiTitle.contains("Custom"))
+        }
+    }
 }
+

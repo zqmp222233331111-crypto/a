@@ -215,7 +215,7 @@ private object HindiMayaStrings : MayaStrings {
     override val companionSettingsTitle = "साथी मोड"
     override val companionAgeBadge = "18+ सुरक्षा"
     override val companionPrivacyLine = "सभी स्तरों पर 18 वर्ष से कम उम्र की सुरक्षा हमेशा सक्रिय रहती है।"
-    override val companionMinorRule = "18 वर्ष से कम उम्र का कोई संदर्भ आने पर तुरंत Friendly मोड लागू हो जाता है।"
+    override val companionMinorRule = "18 वर्ष से कम उम्र का कोई संदर्भ आने पर तुरंत मित्रवत मोड लागू हो जाता है।"
     override val companionCustomActiveTitle = "सक्रिय कस्टम प्रोफ़ाइल"
     override val companionCustomNameDisplay: (String) -> String = { n -> "नाम: $n" }
     override val companionCustomRelDisplay: (String) -> String = { r -> "रिश्ता: $r" }
@@ -226,11 +226,11 @@ private object HindiMayaStrings : MayaStrings {
     override val companionCustomNameLabel = "आपका नाम"
     override val companionCustomRelLabel = "आपसे रिश्ता"
     override val companionCustomRelPlaceholder = "जैसे: गर्लफ्रेंड, पत्नी, मेंटर, सबसे अच्छी दोस्त"
-    override val companionCustomDescLabel = "व्यवहार का पूरा विवरण (Custom Description)"
+    override val companionCustomDescLabel = "व्यवहार का पूरा विवरण"
     override val companionCustomDescPlaceholder = "लिखें कि वह कैसे बात करे, भाव व्यक्त करे और व्यवहार करे..."
     override val companionCustomSaveButton = "कस्टम मोड सहेजें"
     override val ageConfirm1Title = "आयु पुष्टि (1/2)"
-    override val ageConfirm1Body = "Intense (18+) मोड में गहरी भावनात्मक और आत्मीय बातचीत शामिल है। क्या आपकी आयु 18 वर्ष या उससे अधिक है?"
+    override val ageConfirm1Body = "इंटेन्स (18+) मोड में गहरी भावनात्मक और आत्मीय बातचीत शामिल है। क्या आपकी आयु 18 वर्ष या उससे अधिक है?"
     override val ageConfirm1Btn = "हाँ, मेरी आयु 18+ है"
     override val ageConfirm2Title = "अंतिम पुष्टि (2/2)"
     override val ageConfirm2Body = "यह मोड वयस्क भावनात्मक बातचीत सक्रिय करता है (18+ सुरक्षा नीति के भीतर)। आगे बढ़ें?"
@@ -439,10 +439,10 @@ private object HindiMayaStrings : MayaStrings {
     }
     override val companionTitle: (CompanionLevel) -> String = { level ->
         when (level) {
-            CompanionLevel.FRIENDLY -> "मित्रवत (Friendly)"
-            CompanionLevel.ROMANTIC -> "रोमांटिक (Romantic)"
+            CompanionLevel.FRIENDLY -> "मित्रवत"
+            CompanionLevel.ROMANTIC -> "रोमांटिक"
             CompanionLevel.INTENSE_18_PLUS -> "इंटेन्स (18+)"
-            CompanionLevel.CUSTOM -> "कस्टम (Custom)"
+            CompanionLevel.CUSTOM -> "कस्टम"
         }
     }
     override val companionSummary: (CompanionLevel) -> String = { level ->
@@ -565,7 +565,7 @@ private object HindiMayaStrings : MayaStrings {
     override val settingsLocalSub = "डेटा फ़ोन में सुरक्षित है • व्यक्तिगत जानकारी में Gemini Key दे सकते हैं"
     override val companionSubHeader: (String) -> String = { name -> "${name} कितनी क़रीब रहे — सभी स्तर बिल्कुल मुफ़्त हैं" }
     override val companionAllowedTitle = "हर स्तर में क्या अनुमति है"
-    override val companionAllowedBody = "Friendly (कोई रोमांस नहीं), Romantic (प्यार भरी व चुलबुली), Intense (18+ गहन — केवल वयस्कों के लिए) और Custom (अपने अनुसार व्यवहार)।"
+    override val companionAllowedBody = "मित्रवत (कोई रोमांस नहीं), रोमांटिक (प्यार भरी व चुलबुली), इंटेन्स (18+ गहन — केवल वयस्कों के लिए) और कस्टम (अपने अनुसार व्यवहार)।"
     override val companionImmediateNote = "अगली बातचीत में तुरंत लागू होता है। इसे आवाज़ से बदला नहीं जा सकता।"
     override val codingShowCode = "कोड देखें"
     override val assistantWorking: (String) -> String = { name -> "$name काम कर रही है..." }

@@ -421,8 +421,11 @@ class VoiceSpeaker(
                 AssistantPersona.JARVIS -> "calm and articulate"
             }
         )
-        if (companionLevel == CompanionLevel.ROMANTIC || companionLevel == CompanionLevel.INTENSE_18_PLUS) {
-            append(", affectionate")
+        when (companionLevel) {
+            CompanionLevel.FRIENDLY -> append(", cheerful and warm friendly tone")
+            CompanionLevel.ROMANTIC -> append(", soft, smiling, sweet and affectionate")
+            CompanionLevel.INTENSE_18_PLUS -> append(", deeply warm, close, breathy and passionate")
+            CompanionLevel.CUSTOM -> append(", warm and naturally expressive")
         }
     }
 

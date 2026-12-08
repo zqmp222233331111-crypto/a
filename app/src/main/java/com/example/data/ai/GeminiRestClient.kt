@@ -35,14 +35,15 @@ object GeminiRestClient {
         systemInstruction: String,
         history: List<RestChatTurn>,
         userPrompt: String,
-        bitmap: Bitmap? = null
+        bitmap: Bitmap? = null,
+        temperature: Float? = null
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Gemini API key is empty."))
         }
 
-        val payloadJson = buildPayloadJson(systemInstruction, history, userPrompt, bitmap)
+        val payloadJson = buildPayloadJson(systemInstruction, history, userPrompt, bitmap, temperature)
         var primaryFailure: Result<String>? = null
         for (model in REST_MODELS_PRIORITY) {
             val res = callModel(cleanKey, model, payloadJson)
@@ -56,7 +57,8 @@ object GeminiRestClient {
         systemInstruction: String,
         history: List<RestChatTurn>,
         userPrompt: String,
-        bitmap: Bitmap?
+        bitmap: Bitmap?,
+        temperature: Float? = null
     ): String {
         val root = JSONObject()
         if (systemInstruction.isNotBlank()) {
@@ -67,6 +69,9 @@ object GeminiRestClient {
                     JSONArray().put(JSONObject().put("text", systemInstruction))
                 )
             )
+        }
+        if (temperature != null) {
+            root.put("generationConfig", JSONObject().put("temperature", temperature.toDouble()))
         }
 
         val contents = JSONArray()

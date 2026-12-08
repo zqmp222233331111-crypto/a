@@ -1,10 +1,6 @@
 package com.example
 
-import com.example.data.ai.VoiceStudioRepository
 import com.example.model.AppLanguage
-import com.example.model.DialogueSpeakerRole
-import com.example.model.StudioVoiceCatalog
-import com.example.model.VoiceGenderTag
 import com.example.ui.i18n.mayaStringsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -38,12 +34,9 @@ class ExampleUnitTest {
 
         listOf(bn, hi, en).forEach { s ->
             assertTrue(s.navHome.isNotBlank())
-            assertTrue(s.navVoiceStudio.isNotBlank())
-            assertTrue(s.voiceStudioTitle.isNotBlank())
-            assertTrue(s.voiceStudioSpeakerBoy.isNotBlank())
-            assertTrue(s.voiceStudioSpeakerGirl.isNotBlank())
-            assertTrue(s.voiceStudioGenerateBtn.isNotBlank())
-            assertTrue(s.voiceStudioDownloadBtn.isNotBlank())
+            assertTrue(s.navScan.isNotBlank())
+            assertTrue(s.navMemories.isNotBlank())
+            assertTrue(s.navChat.isNotBlank())
             assertTrue(s.authAppTitle.isNotBlank())
             assertTrue(s.settingsTitle.isNotBlank())
             assertTrue(s.liveEnd.isNotBlank())
@@ -53,55 +46,9 @@ class ExampleUnitTest {
         assertNotEquals(bn.navHome, en.navHome)
         assertNotEquals(hi.navHome, en.navHome)
 
-        assertNotEquals(bn.navVoiceStudio, hi.navVoiceStudio)
-        assertNotEquals(bn.navVoiceStudio, en.navVoiceStudio)
-        assertNotEquals(hi.navVoiceStudio, en.navVoiceStudio)
-
         assertNotEquals(bn.settingsTitle, hi.settingsTitle)
         assertNotEquals(bn.settingsTitle, en.settingsTitle)
         assertNotEquals(hi.settingsTitle, en.settingsTitle)
-    }
-
-    @Test
-    fun parseDialogueScriptSupportsBanglaHindiEnglishAndAlternatingFallback() {
-        val script = """
-            ছেলে: কেমন আছো?
-            মেয়ে: ভালো আছি!
-            लड़का: आज मौसम अच्छा है।
-            लड़की: हाँ, बिल्कुल।
-            Boy: Ready?
-            Girl: Always!
-        """.trimIndent()
-        val parsed = VoiceStudioRepository.parseDialogueScript(script)
-        assertEquals(6, parsed.size)
-        assertEquals(DialogueSpeakerRole.BOY, parsed[0].role)
-        assertEquals("কেমন আছো?", parsed[0].text)
-        assertEquals(DialogueSpeakerRole.GIRL, parsed[1].role)
-        assertEquals(DialogueSpeakerRole.BOY, parsed[2].role)
-        assertEquals(DialogueSpeakerRole.GIRL, parsed[3].role)
-        assertEquals(DialogueSpeakerRole.BOY, parsed[4].role)
-        assertEquals(DialogueSpeakerRole.GIRL, parsed[5].role)
-    }
-
-    @Test
-    fun wavWrappingAndStitchingProduceValidRiffWaveAudio() {
-        val oneSecPcm = ByteArray(24_000 * 2) // 1 second of 24kHz 16-bit mono PCM
-        val wav1 = VoiceStudioRepository.buildWavFromPcm(oneSecPcm, sampleRate = 24_000)
-        val wav2 = VoiceStudioRepository.buildWavFromPcm(oneSecPcm, sampleRate = 24_000)
-        val stitched = VoiceStudioRepository.stitchWavTracks(listOf(wav1, wav2), silenceMs = 200)
-
-        assertTrue(stitched.size > wav1.size + 40_000)
-        assertEquals("RIFF", String(stitched, 0, 4, Charsets.US_ASCII))
-        assertEquals("WAVE", String(stitched, 8, 4, Charsets.US_ASCII))
-        assertTrue(VoiceStudioRepository.estimateWavDurationSeconds(stitched) >= 2)
-    }
-
-    @Test
-    fun voiceCatalogContainsBothMaleAndFemaleVoices() {
-        val maleCount = StudioVoiceCatalog.prebuiltVoices.count { it.gender == VoiceGenderTag.MALE }
-        val femaleCount = StudioVoiceCatalog.prebuiltVoices.count { it.gender == VoiceGenderTag.FEMALE }
-        assertTrue(maleCount >= 5)
-        assertTrue(femaleCount >= 5)
     }
 
     @Test
@@ -184,9 +131,10 @@ class ExampleUnitTest {
         assertTrue(bnFriendly.contains("বন্ধুত্বপূর্ণ মোডে"))
         assertTrue(!bnFriendly.contains("চুমু ও নৈকট্য") && !bnFriendly.contains("ঈর্ষা ও অভিমান"))
 
-        // Romantic & Intense get distinct intensity levels
-        assertTrue(bnRomantic.contains("রোমান্টিক মোডে") && bnRomantic.contains("চুমু ও নৈকট্য"))
-        assertTrue(bnIntense.contains("ইনটেন্স (১৮+) মোডে") && bnIntense.contains("শারীরিক নৈকট্য") && bnIntense.contains("ঘন নিঃশ্বাসের"))
+        // Romantic & Intense get distinct intensity levels + frequent breathing when extra warm
+        assertTrue(bnRomantic.contains("রোমান্টিক মোডে") && bnRomantic.contains("চুমু ও নৈকট্য") && bnRomantic.contains("ঘন ঘন উষ্ণ নিঃশ্বাস"))
+        assertTrue(bnIntense.contains("ইনটেন্স (১৮+) মোডে") && bnIntense.contains("শারীরিক নৈকট্য") && bnIntense.contains("ঘন ঘন উষ্ণ নিঃশ্বাস"))
+        assertTrue(bnFriendly.contains("স্বাভাবিকভাবে নিঃশ্বাস"))
 
         // Zero breaking/choppy speech instructions across all 3 languages and modes
         val allPrompts = buildList {
@@ -194,13 +142,17 @@ class ExampleUnitTest {
             add(bnRomantic)
             add(bnIntense)
             for (lang in AppLanguage.entries) {
-                for (level in listOf(
-                    com.example.model.CompanionLevel.FRIENDLY,
-                    com.example.model.CompanionLevel.ROMANTIC,
-                    com.example.model.CompanionLevel.INTENSE_18_PLUS
-                )) {
-                    add(com.example.data.ai.EmotionalExpressionPrompt.companionModeBlock(lang, level, "Maya", "Rahul"))
-                    add(com.example.data.ai.EmotionalExpressionPrompt.forLanguage(lang, level, includeKissing = true))
+                for (level in com.example.model.CompanionLevel.entries) {
+                    if (level != com.example.model.CompanionLevel.CUSTOM) {
+                        add(com.example.data.ai.EmotionalExpressionPrompt.companionModeBlock(lang, level, "Maya", "Rahul"))
+                        add(com.example.data.ai.EmotionalExpressionPrompt.forLanguage(lang, level, includeKissing = true))
+                    }
+                    add(com.example.data.ai.EmotionalExpressionPrompt.liveVoiceBreathingDirective(lang, level))
+                    add(
+                        com.example.data.ai.EmotionalExpressionPrompt.liveInitialGreeting(
+                            com.example.model.UserSettings(userName = "Rahul", language = lang, companionLevel = level)
+                        )
+                    )
                 }
             }
         }
@@ -209,6 +161,56 @@ class ExampleUnitTest {
                 assertTrue("Found forbidden phrase '$phrase'", !prompt.contains(phrase, ignoreCase = true))
             }
         }
+    }
+
+    @Test
+    fun liveVoiceBreathingAndGreetingIncludeNaturalAndFrequentBreathing() {
+        val bnRomanticLive = com.example.data.ai.EmotionalExpressionPrompt.liveVoiceBreathingDirective(
+            AppLanguage.BANGLA, com.example.model.CompanionLevel.ROMANTIC
+        )
+        val bnIntenseLive = com.example.data.ai.EmotionalExpressionPrompt.liveVoiceBreathingDirective(
+            AppLanguage.BANGLA, com.example.model.CompanionLevel.INTENSE_18_PLUS
+        )
+        val hiIntenseLive = com.example.data.ai.EmotionalExpressionPrompt.liveVoiceBreathingDirective(
+            AppLanguage.HINDI, com.example.model.CompanionLevel.INTENSE_18_PLUS
+        )
+        val enIntenseLive = com.example.data.ai.EmotionalExpressionPrompt.liveVoiceBreathingDirective(
+            AppLanguage.ENGLISH, com.example.model.CompanionLevel.INTENSE_18_PLUS
+        )
+
+        assertTrue(bnRomanticLive.contains("ঘন ঘন উষ্ণ নিঃশ্বাস") && bnRomanticLive.contains("শ্বাস নিয়ে"))
+        assertTrue(bnIntenseLive.contains("ঘন ঘন ভারী উষ্ণ নিঃশ্বাস"))
+        assertTrue(hiIntenseLive.contains("तेज़, गहरी गर्म साँसें"))
+        assertTrue(enIntenseLive.contains("frequent, heavy, warm breaths"))
+    }
+
+    @Test
+    fun customModePromptsEmphasizeDeepRealismAndFrequentWarmBreathing() {
+        val repo = com.example.data.ai.FirebaseAiRepository(useFirebaseAiLogic = false)
+        val bnCustom = repo.buildSystemInstruction(
+            com.example.model.UserSettings(
+                userName = "রাহুল",
+                assistantName = "মায়া",
+                language = AppLanguage.BANGLA,
+                companionLevel = com.example.model.CompanionLevel.CUSTOM,
+                customRelationship = "প্রেমিকা",
+                customDescription = "একদম বাস্তব মানুষের মতো খোলামেলা ও গভীর অনুভূতিতে কথা বলবে।"
+            )
+        )
+        val bnCustomLive = com.example.data.ai.EmotionalExpressionPrompt.liveVoiceBreathingDirective(
+            AppLanguage.BANGLA, com.example.model.CompanionLevel.CUSTOM
+        )
+        val hiCustomLive = com.example.data.ai.EmotionalExpressionPrompt.liveVoiceBreathingDirective(
+            AppLanguage.HINDI, com.example.model.CompanionLevel.CUSTOM
+        )
+        val enCustomLive = com.example.data.ai.EmotionalExpressionPrompt.liveVoiceBreathingDirective(
+            AppLanguage.ENGLISH, com.example.model.CompanionLevel.CUSTOM
+        )
+
+        assertTrue(bnCustom.contains("ঘন ঘন উষ্ণ ও ভারী নিঃশ্বাস") && bnCustom.contains("চুমু ও নৈকট্য"))
+        assertTrue(bnCustomLive.contains("ঘন ঘন উষ্ণ ও ভারী নিঃশ্বাস") && bnCustomLive.contains("কানের কাছে"))
+        assertTrue(hiCustomLive.contains("तेज़ व गहरी गर्म साँसें"))
+        assertTrue(enCustomLive.contains("frequent, warm, heavy breaths"))
     }
 
     @Test
@@ -223,4 +225,3 @@ class ExampleUnitTest {
         }
     }
 }
-

@@ -345,14 +345,7 @@ class GeminiLiveWebSocketClient(
     }
 
     private fun sendInitialGreetingTrigger(ws: WebSocket) {
-        val greetingPrompt = when (currentSettings.language) {
-            AppLanguage.BANGLA ->
-                "লাইভ কল যুক্ত হয়েছে! এখনই ${currentSettings.userName}-কে শুধুমাত্র স্বাভাবিক, খাঁটি ও স্পষ্ট বাঙালি উচ্চারণে (bn-BD) ১টি সংক্ষিপ্ত ও উষ্ণ বাংলা বাক্যে শুভেচ্ছা জানাও। কোনো ইংরেজি বা হিন্দি মেশাবে না।"
-            AppLanguage.HINDI ->
-                "लाइव कॉल जुड़ गई है! अभी ${currentSettings.userName} को केवल स्वाभाविक, शुद्ध हिन्दी उच्चारण (hi-IN) में १ छोटे और आत्मीय वाक्य में अभिवादन करो। कोई अंग्रेज़ी या बंगाली मत मिलाना।"
-            AppLanguage.ENGLISH ->
-                "Live call connected! Greet ${currentSettings.userName} warmly right now in 1 short, natural sentence strictly in pure English only."
-        }
+        val greetingPrompt = EmotionalExpressionPrompt.liveInitialGreeting(currentSettings)
         val trigger = JSONObject().put(
             "clientContent",
             JSONObject()

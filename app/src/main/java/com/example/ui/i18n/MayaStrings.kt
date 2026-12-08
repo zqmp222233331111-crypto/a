@@ -6,15 +6,12 @@ import com.example.model.AssistantPersona
 import com.example.model.CompanionLevel
 import com.example.model.SubAgentRole
 import com.example.model.UserGender
-import com.example.model.VoiceEmotionPreset
 import com.example.model.VoiceEngineMode
-import com.example.model.VoiceGenderTag
 
 interface MayaStrings {
     // Common & Navigation
     val navHome: String
     val navScan: String
-    val navVoiceStudio: String
     val navMemories: String
     val navChat: String
     val navVoiceSpeakWith: (String) -> String
@@ -511,70 +508,6 @@ interface MayaStrings {
     val usePinBtn: String
     val liveCallMicRequiredMsg: String
     val setupRequiredKeyMsg: String
-
-    // Voice Studio (Gemini TTS + Multi-Speaker Dialogue + Cloning)
-    val voiceStudioTitle: String
-    val voiceStudioSubtitle: String
-    val voiceStudioTabSingle: String
-    val voiceStudioTabDialogue: String
-    val voiceStudioTabClone: String
-    val voiceStudioGenderAll: String
-    val voiceStudioGenderGirl: String
-    val voiceStudioGenderBoy: String
-    val voiceStudioMyVoicesHeader: String
-    val voiceStudioPrebuiltHeader: String
-    val voiceStudioEmotionLabel: String
-    val voiceStudioEmotionLabelFor: (VoiceEmotionPreset) -> String
-    val voiceStudioSingleTextLabel: String
-    val voiceStudioSingleTextHint: String
-    val voiceStudioBoyVoiceLabel: String
-    val voiceStudioGirlVoiceLabel: String
-    val voiceStudioSpeakerBoy: String
-    val voiceStudioSpeakerGirl: String
-    val voiceStudioDialogueHint: String
-    val voiceStudioAddBoyLine: String
-    val voiceStudioAddGirlLine: String
-    val voiceStudioQuickScriptLabel: String
-    val voiceStudioQuickScriptHint: String
-    val voiceStudioImportScriptBtn: String
-    val voiceStudioSwapSpeakersBtn: String
-    val voiceStudioGenerateBtn: String
-    val voiceStudioGenerating: String
-    val voiceStudioReadyTitle: String
-    val voiceStudioPlayBtn: String
-    val voiceStudioStopBtn: String
-    val voiceStudioDownloadBtn: String
-    val voiceStudioShareBtn: String
-    val voiceStudioCloneTitle: String
-    val voiceStudioCloneSub: String
-    val voiceStudioCloneModeRecord: String
-    val voiceStudioCloneModePrompt: String
-    val voiceStudioVoiceNameLabel: String
-    val voiceStudioVoiceNameHint: String
-    val voiceStudioClonePromptLabel: String
-    val voiceStudioClonePromptHint: String
-    val voiceStudioSampleStepTitle: String
-    val voiceStudioConsentStepTitle: String
-    val voiceStudioConsentReadAloud: String
-    val voiceStudioRecordBtn: String
-    val voiceStudioStopRecordBtn: String
-    val voiceStudioRecordingSec: (Int) -> String
-    val voiceStudioUploadAudioBtn: String
-    val voiceStudioSampleReady: (String) -> String
-    val voiceStudioCreateCloneBtn: String
-    val voiceStudioCreateDesignBtn: String
-    val voiceStudioCreatingVoice: String
-    val voiceStudioSavedVoicesEmpty: String
-    val voiceStudioDeleteVoiceDesc: String
-    val voiceStudioSavedToDownloads: (String) -> String
-    val voiceStudioVoiceCreatedMsg: (String) -> String
-    val voiceStudioMicPermRequired: String
-    val voiceStudioEmptyTextErr: String
-    val voiceStudioMissingCloneNameErr: String
-    val voiceStudioMissingSamplesErr: String
-    val voiceStudioMissingPromptErr: String
-    val voiceStudioStyleLabel: (String) -> String
-    val voiceStudioGenderBadge: (VoiceGenderTag) -> String
 }
 
 val LocalMayaStrings = staticCompositionLocalOf<MayaStrings> { banglaMayaStrings() }

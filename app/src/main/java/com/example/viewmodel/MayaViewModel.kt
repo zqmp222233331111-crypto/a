@@ -16,9 +16,7 @@ import com.example.data.ai.AiStreamEvent
 import com.example.data.ai.FirebaseAiRepository
 import com.example.data.ai.GeminiLiveCallManager
 import com.example.data.ai.LiveCallUiState
-import com.example.data.ai.RecordedSample
 import com.example.data.ai.VoiceSpeaker
-import com.example.data.ai.VoiceStudioRepository
 import com.example.data.backup.BackupManager
 import com.example.data.connectors.ConnectorsRepository
 import com.example.data.connectors.GitHubRepoSummary
@@ -38,17 +36,12 @@ import com.example.data.weather.WeatherRepository
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
 import com.example.model.CompanionLevel
-import com.example.model.CustomVoiceRecord
-import com.example.model.DialogueTurn
 import com.example.model.MusicAppChoice
-import com.example.model.StudioVoiceOption
 import com.example.model.SubAgentRole
 import com.example.model.UserGender
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
-import com.example.model.VoiceEmotionPreset
 import com.example.model.VoiceEngineMode
-import com.example.model.VoiceGenderTag
 import com.example.model.VoiceProfile
 import com.example.model.WeatherSummary
 import com.example.ui.i18n.mayaStringsFor
@@ -98,7 +91,6 @@ class MayaViewModel(
     private val phoneController = PhoneController(appContext)
     private val connectorsRepo = ConnectorsRepository()
     private val liveCallManager = GeminiLiveCallManager(appContext, phoneController, useFirebaseAiLogic)
-    private val voiceStudioRepo = VoiceStudioRepository(appContext, useFirebaseAiLogic)
     private val keyVerifyClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
@@ -230,42 +222,6 @@ class MayaViewModel(
 
     private val _selectedImageUriForChat = MutableStateFlow<String?>(null)
     val selectedImageUriForChat: StateFlow<String?> = _selectedImageUriForChat.asStateFlow()
-
-    // Voice Studio state flows
-    val customVoices: StateFlow<List<CustomVoiceRecord>> = prefsRepo.customVoicesFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-
-    val isStudioPlaying: StateFlow<Boolean> = voiceStudioRepo.isPlaying
-
-    private val _isStudioGenerating = MutableStateFlow(false)
-    val isStudioGenerating: StateFlow<Boolean> = _isStudioGenerating.asStateFlow()
-
-    private val _isStudioCreatingVoice = MutableStateFlow(false)
-    val isStudioCreatingVoice: StateFlow<Boolean> = _isStudioCreatingVoice.asStateFlow()
-
-    private val _studioAudioBytes = MutableStateFlow<ByteArray?>(null)
-    val studioAudioBytes: StateFlow<ByteArray?> = _studioAudioBytes.asStateFlow()
-
-    private val _studioAudioTitle = MutableStateFlow("")
-    val studioAudioTitle: StateFlow<String> = _studioAudioTitle.asStateFlow()
-
-    private val _studioError = MutableStateFlow<String?>(null)
-    val studioError: StateFlow<String?> = _studioError.asStateFlow()
-
-    private val _isRecordingSample = MutableStateFlow(false)
-    val isRecordingSample: StateFlow<Boolean> = _isRecordingSample.asStateFlow()
-
-    private val _isRecordingConsent = MutableStateFlow(false)
-    val isRecordingConsent: StateFlow<Boolean> = _isRecordingConsent.asStateFlow()
-
-    private val _recordSeconds = MutableStateFlow(0)
-    val recordSeconds: StateFlow<Int> = _recordSeconds.asStateFlow()
-
-    private val _cloneSampleAudio = MutableStateFlow<RecordedSample?>(null)
-    val cloneSampleAudio: StateFlow<RecordedSample?> = _cloneSampleAudio.asStateFlow()
-
-    private val _cloneConsentAudio = MutableStateFlow<RecordedSample?>(null)
-    val cloneConsentAudio: StateFlow<RecordedSample?> = _cloneConsentAudio.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -1022,258 +978,9 @@ class MayaViewModel(
         return Intent(Intent.ACTION_VIEW, Uri.parse(url))
     }
 
-    // --- Gemini Voice Studio (Single TTS, Boy+Girl Dialogue, Voice Cloning/Design) ---
-    fun clearStudioError() {
-        _studioError.value = null
-    }
-
-    fun generateSingleStudioVoice(
-        text: String,
-        voice: StudioVoiceOption,
-        emotion: VoiceEmotionPreset
-    ) {
-        val current = settings.value
-        val strings = mayaStringsFor(current.language)
-        if (text.isBlank()) {
-            _studioError.value = strings.voiceStudioEmptyTextErr
-            return
-        }
-        viewModelScope.launch {
-            voiceStudioRepo.stopPlayback()
-            _studioError.value = null
-            _isStudioGenerating.value = true
-            voiceStudioRepo.generateSingleVoiceWav(
-                text = text,
-                voice = voice,
-                emotion = emotion,
-                language = current.language,
-                apiKey = current.geminiApiKey
-            ).onSuccess { wav ->
-                _studioAudioBytes.value = wav
-                _studioAudioTitle.value = "${voice.displayName}_${emotion.id}"
-                voiceStudioRepo.playWavBytes(wav, onError = { _studioError.value = it })
-            }.onFailure { err ->
-                _studioError.value = err.localizedMessage ?: "Voice generation failed."
-            }
-            _isStudioGenerating.value = false
-        }
-    }
-
-    fun generateDialogueStudioVoice(
-        turns: List<DialogueTurn>,
-        boyVoice: StudioVoiceOption,
-        girlVoice: StudioVoiceOption,
-        emotion: VoiceEmotionPreset
-    ) {
-        val current = settings.value
-        val strings = mayaStringsFor(current.language)
-        if (turns.none { it.text.isNotBlank() }) {
-            _studioError.value = strings.voiceStudioEmptyTextErr
-            return
-        }
-        viewModelScope.launch {
-            voiceStudioRepo.stopPlayback()
-            _studioError.value = null
-            _isStudioGenerating.value = true
-            voiceStudioRepo.generateDialogueWav(
-                turns = turns,
-                boyVoice = boyVoice,
-                girlVoice = girlVoice,
-                emotion = emotion,
-                language = current.language,
-                apiKey = current.geminiApiKey
-            ).onSuccess { wav ->
-                _studioAudioBytes.value = wav
-                _studioAudioTitle.value = "${boyVoice.displayName}_${girlVoice.displayName}_dialogue"
-                voiceStudioRepo.playWavBytes(wav, onError = { _studioError.value = it })
-            }.onFailure { err ->
-                _studioError.value = err.localizedMessage ?: "Dialogue generation failed."
-            }
-            _isStudioGenerating.value = false
-        }
-    }
-
-    fun togglePlayStudioAudio() {
-        val bytes = _studioAudioBytes.value ?: return
-        if (isStudioPlaying.value) {
-            voiceStudioRepo.stopPlayback()
-        } else {
-            viewModelScope.launch {
-                voiceStudioRepo.playWavBytes(bytes, onError = { _studioError.value = it })
-            }
-        }
-    }
-
-    fun stopStudioAudio() {
-        voiceStudioRepo.stopPlayback()
-    }
-
-    fun downloadStudioAudio() {
-        val bytes = _studioAudioBytes.value ?: return
-        val strings = mayaStringsFor(settings.value.language)
-        viewModelScope.launch {
-            voiceStudioRepo.saveWavToDownloads(bytes, _studioAudioTitle.value)
-                .onSuccess { path ->
-                    _statusMessage.value = strings.voiceStudioSavedToDownloads(path)
-                }
-                .onFailure { err ->
-                    _studioError.value = err.localizedMessage ?: "Download failed."
-                }
-        }
-    }
-
-    fun shareStudioAudio(context: Context) {
-        val bytes = _studioAudioBytes.value ?: return
-        val strings = mayaStringsFor(settings.value.language)
-        viewModelScope.launch {
-            voiceStudioRepo.buildShareAudioIntent(bytes, _studioAudioTitle.value.ifBlank { strings.voiceStudioTitle })
-                .onSuccess { intent ->
-                    runCatching {
-                        val chooser = Intent.createChooser(intent, strings.shareLabel).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(chooser)
-                    }.onFailure { err ->
-                        _studioError.value = err.localizedMessage ?: "Share failed."
-                    }
-                }
-                .onFailure { err ->
-                    _studioError.value = err.localizedMessage ?: "Share failed."
-                }
-        }
-    }
-
-    fun startCloneSampleRecording() {
-        val strings = mayaStringsFor(settings.value.language)
-        _studioError.value = null
-        if (_isRecordingConsent.value) stopCloneConsentRecording()
-        _recordSeconds.value = 0
-        val ok = voiceStudioRepo.startMicRecording(viewModelScope) { sec ->
-            _recordSeconds.value = sec
-        }
-        if (ok) {
-            _isRecordingSample.value = true
-        } else {
-            _studioError.value = strings.voiceStudioMicPermRequired
-        }
-    }
-
-    fun stopCloneSampleRecording() {
-        _isRecordingSample.value = false
-        val sample = voiceStudioRepo.stopMicRecording(discard = false)
-        if (sample != null) {
-            _cloneSampleAudio.value = sample
-        }
-    }
-
-    fun startCloneConsentRecording() {
-        val strings = mayaStringsFor(settings.value.language)
-        _studioError.value = null
-        if (_isRecordingSample.value) stopCloneSampleRecording()
-        _recordSeconds.value = 0
-        val ok = voiceStudioRepo.startMicRecording(viewModelScope) { sec ->
-            _recordSeconds.value = sec
-        }
-        if (ok) {
-            _isRecordingConsent.value = true
-        } else {
-            _studioError.value = strings.voiceStudioMicPermRequired
-        }
-    }
-
-    fun stopCloneConsentRecording() {
-        _isRecordingConsent.value = false
-        val sample = voiceStudioRepo.stopMicRecording(discard = false)
-        if (sample != null) {
-            _cloneConsentAudio.value = sample
-        }
-    }
-
-    fun importCloneSampleUri(uri: Uri) {
-        viewModelScope.launch {
-            _studioError.value = null
-            voiceStudioRepo.loadAudioSampleFromUri(uri)
-                .onSuccess { _cloneSampleAudio.value = it }
-                .onFailure { _studioError.value = it.localizedMessage ?: "Could not load audio file." }
-        }
-    }
-
-    fun createClonedVoice(displayName: String, gender: VoiceGenderTag) {
-        val current = settings.value
-        val strings = mayaStringsFor(current.language)
-        if (displayName.isBlank()) {
-            _studioError.value = strings.voiceStudioMissingCloneNameErr
-            return
-        }
-        val sample = _cloneSampleAudio.value
-        val consent = _cloneConsentAudio.value
-        if (sample == null || consent == null) {
-            _studioError.value = strings.voiceStudioMissingSamplesErr
-            return
-        }
-        viewModelScope.launch {
-            _studioError.value = null
-            _isStudioCreatingVoice.value = true
-            voiceStudioRepo.createReplicatedVoice(
-                apiKey = current.geminiApiKey,
-                displayName = displayName,
-                gender = gender,
-                language = current.language,
-                sourceAudio = sample,
-                consentAudio = consent
-            ).onSuccess { record ->
-                prefsRepo.addCustomVoice(record)
-                _cloneSampleAudio.value = null
-                _cloneConsentAudio.value = null
-                _statusMessage.value = strings.voiceStudioVoiceCreatedMsg(record.displayName)
-            }.onFailure { err ->
-                _studioError.value = err.localizedMessage ?: "Voice cloning failed."
-            }
-            _isStudioCreatingVoice.value = false
-        }
-    }
-
-    fun createDesignedVoice(displayName: String, gender: VoiceGenderTag, prompt: String) {
-        val current = settings.value
-        val strings = mayaStringsFor(current.language)
-        if (displayName.isBlank()) {
-            _studioError.value = strings.voiceStudioMissingCloneNameErr
-            return
-        }
-        if (prompt.isBlank()) {
-            _studioError.value = strings.voiceStudioMissingPromptErr
-            return
-        }
-        viewModelScope.launch {
-            _studioError.value = null
-            _isStudioCreatingVoice.value = true
-            voiceStudioRepo.createPromptedVoice(
-                apiKey = current.geminiApiKey,
-                displayName = displayName,
-                gender = gender,
-                language = current.language,
-                descriptionPrompt = prompt
-            ).onSuccess { record ->
-                prefsRepo.addCustomVoice(record)
-                _statusMessage.value = strings.voiceStudioVoiceCreatedMsg(record.displayName)
-            }.onFailure { err ->
-                _studioError.value = err.localizedMessage ?: "Custom voice design failed."
-            }
-            _isStudioCreatingVoice.value = false
-        }
-    }
-
-    fun deleteCustomVoice(id: String) {
-        viewModelScope.launch {
-            prefsRepo.deleteCustomVoice(id)
-        }
-    }
-
     override fun onCleared() {
         super.onCleared()
         voiceSpeaker.shutdown()
-        voiceStudioRepo.stopPlayback()
-        voiceStudioRepo.stopMicRecording(discard = true)
         liveCallManager.endCall()
     }
 

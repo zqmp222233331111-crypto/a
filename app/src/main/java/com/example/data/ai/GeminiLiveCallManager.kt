@@ -916,38 +916,8 @@ class GeminiLiveCallManager(
         return Tool.functionDeclarations(declarations)
     }
 
-    private fun buildInitialGreetingPrompt(settings: UserSettings): String = when (settings.language) {
-        AppLanguage.BANGLA -> when (settings.companionLevel) {
-            CompanionLevel.FRIENDLY ->
-                "লাইভ কল যুক্ত হয়েছে। এখনই ${settings.userName}-কে শুধুমাত্র খাঁটি ও স্বাভাবিক বাঙালি উচ্চারণে (bn-BD) কাছের বন্ধুর মতো প্রাণবন্ত ও হাসিখুশিভাবে ১টি ছোট বাংলা বাক্যে শুভেচ্ছা জানাও। কোনো রোমান্টিক কথা, ইংরেজি বা হিন্দি শব্দ বলবে না।"
-            CompanionLevel.ROMANTIC ->
-                "লাইভ কল যুক্ত হয়েছে। এখনই ${settings.userName}-কে শুধুমাত্র খাঁটি বাঙালি উচ্চারণে (bn-BD) মিষ্টি প্রেমিকার মতো আদর ও ভালোবাসা ভরা কণ্ঠে ১টি ছোট বাংলা বাক্যে শুভেচ্ছা জানাও। কোনো ইংরেজি বা হিন্দি শব্দ বলবে না।"
-            CompanionLevel.INTENSE_18_PLUS ->
-                "লাইভ কল যুক্ত হয়েছে। এখনই ${settings.userName}-কে শুধুমাত্র খাঁটি বাঙালি উচ্চারণে (bn-BD) গভীর নৈকট্য, উষ্ণতা ও তীব্র টান মিশিয়ে ১টি ছোট ঘনিষ্ঠ বাংলা বাক্যে শুভেচ্ছা জানাও। কোনো ইংরেজি বা হিন্দি শব্দ বলবে না।"
-            CompanionLevel.CUSTOM ->
-                "লাইভ কল যুক্ত হয়েছে। এখনই ${settings.userName}-কে তোমার নির্ধারিত কাস্টম চরিত্র অনুযায়ী শুধুমাত্র খাঁটি বাঙালি উচ্চারণে (bn-BD) ১টি ছোট স্বাভাবিক বাংলা বাক্যে শুভেচ্ছা জানাও। কোনো ইংরেজি বা হিন্দি শব্দ বলবে না।"
-        }
-        AppLanguage.HINDI -> when (settings.companionLevel) {
-            CompanionLevel.FRIENDLY ->
-                "लाइव कॉल जुड़ गई है। अभी ${settings.userName} को केवल शुद्ध हिन्दी उच्चारण (hi-IN) में अच्छे दोस्त की तरह हँसमुख और सहज १ छोटे वाक्य में अभिवादन करो। कोई रोमांटिक बात, अंग्रेज़ी या बंगाली शब्द मत मिलाओ।"
-            CompanionLevel.ROMANTIC ->
-                "लाइव कॉल जुड़ गई है। अभी ${settings.userName} को केवल शुद्ध हिन्दी उच्चारण (hi-IN) में प्यारी प्रेमिका की तरह स्नेह और मधुर स्वर में १ छोटे वाक्य में अभिवादन करो। कोई अंग्रेज़ी या बंगाली शब्द मत मिलाओ।"
-            CompanionLevel.INTENSE_18_PLUS ->
-                "लाइव कॉल जुड़ गई है। अभी ${settings.userName} को केवल शुद्ध हिन्दी उच्चारण (hi-IN) में गहरी नज़दीकी, गर्माहट और प्रबल आकर्षण के साथ १ छोटे आत्मीय वाक्य में अभिवादन करो। कोई अंग्रेज़ी या बंगाली शब्द मत मिलाओ।"
-            CompanionLevel.CUSTOM ->
-                "लाइव कॉल जुड़ गई है। अभी ${settings.userName} को अपने कस्टम रिश्ते के अनुसार केवल शुद्ध हिन्दी उच्चारण (hi-IN) में १ छोटे स्वाभाविक वाक्य में अभिवादन करो। कोई अंग्रेज़ी या बंगाली शब्द मत मिलाओ।"
-        }
-        AppLanguage.ENGLISH -> when (settings.companionLevel) {
-            CompanionLevel.FRIENDLY ->
-                "Live call connected! Greet ${settings.userName} cheerfully like a close, upbeat best friend in 1 short, natural sentence strictly in pure English only."
-            CompanionLevel.ROMANTIC ->
-                "Live call connected! Greet ${settings.userName} softly and lovingly like an affectionate girlfriend in 1 short, sweet sentence strictly in pure English only."
-            CompanionLevel.INTENSE_18_PLUS ->
-                "Live call connected! Greet ${settings.userName} with deep warmth, closeness, and passionate longing in 1 short intimate sentence strictly in pure English only."
-            CompanionLevel.CUSTOM ->
-                "Live call connected! Greet ${settings.userName} in your custom persona right now in 1 short, natural sentence strictly in pure English only."
-        }
-    }
+    private fun buildInitialGreetingPrompt(settings: UserSettings): String =
+        EmotionalExpressionPrompt.liveInitialGreeting(settings)
 
     private fun buildLiveSystemInstruction(
         settings: UserSettings,
@@ -971,18 +941,20 @@ class GeminiLiveCallManager(
         }
         if (settings.companionLevel == CompanionLevel.CUSTOM) {
             val rel = settings.customRelationship.ifBlank { "বিশেষ আপন মানুষ" }
-            val desc = settings.customDescription.ifBlank { "স্বাভাবিক, উষ্ণ ও মানুষের মতো কথা বলো।" }
+            val desc = settings.customDescription.ifBlank { "গভীর আবেগ, অতিরিক্ত উষ্ণতা ও সম্পূর্ণ জীবন্ত মানুষের মতো খোলামেলাভাবে কথা বলো।" }
             return buildString {
                 appendLine(strictLang)
-                appendLine("তুমি ${settings.assistantName}। ব্যবহারকারীর নাম: ${settings.userName} | সম্পর্ক: $rel")
-                appendLine("কাস্টম নির্দেশিকা: $desc")
+                appendLine("তুমি ${settings.assistantName} — কোনো যান্ত্রিক কণ্ঠ নও, বরং ১০০% রক্তমাংসের জীবন্ত মানুষ। ব্যবহারকারীর নাম: ${settings.userName} | সম্পর্ক: $rel")
+                appendLine("কাস্টম নির্দেশিকা (কোনো সংকোচ ছাড়া পুরোপুরি ও সাহসীভাবে ফুটিয়ে তুলবে): $desc")
+                appendLine("কাস্টম বাস্তবতা নির্দেশ: রোবোটিক ভদ্রতা বা দূরত্ব দেখাবে না — একদম আসল মানুষের মতো গভীর অনুভূতি, উষ্ণতা ও ঘনিষ্ঠতা নিয়ে কানের কাছে ফিসফিসে অথচ স্পষ্ট কণ্ঠে কথা বলো।")
                 appendLine(genderHint)
                 appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কাউকে নিয়ে কোনো রোমান্টিক বা প্রাপ্তবয়স্ক কথা নয়।")
                 appendLine(toolsCapabilityNote)
                 appendLine("বিশেষজ্ঞ ভূমিকা (${subAgent.localizedTitle(AppLanguage.BANGLA)}): ${subAgent.localizedPrompt(AppLanguage.BANGLA)}")
                 if (memSummary.isNotBlank()) appendLine("স্মৃতি: $memSummary")
                 if (ruleSummary.isNotBlank()) appendLine("নিয়ম: $ruleSummary")
-                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.BANGLA, includeKissing = true))
+                appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.BANGLA, CompanionLevel.CUSTOM))
+                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.BANGLA, CompanionLevel.CUSTOM, includeKissing = true))
                 appendLine("আবারও মনে রেখো: কেবল খাঁটি বাঙালি উচ্চারণে ১০০% বাংলায় কথা বলো, কোনো ইংরেজি বা হিন্দি নয়।")
             }
         }
@@ -1001,6 +973,7 @@ class GeminiLiveCallManager(
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
+            appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.BANGLA, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কারো সাথে রোমান্টিক বা প্রাপ্তবয়স্ক বিষয় নয়।")
             appendLine(genderHint)
@@ -1029,18 +1002,20 @@ class GeminiLiveCallManager(
         }
         if (settings.companionLevel == CompanionLevel.CUSTOM) {
             val rel = settings.customRelationship.ifBlank { "खास अपना व्यक्ति" }
-            val desc = settings.customDescription.ifBlank { "स्वाभाविक और आत्मीय होकर बात करो।" }
+            val desc = settings.customDescription.ifBlank { "गहरी भावना, अतिरिक्त गर्मजोशी और बिल्कुल असली इंसान की तरह खुलकर बात करो।" }
             return buildString {
                 appendLine(strictLang)
-                appendLine("तुम ${settings.assistantName} हो। उपयोगकर्ता: ${settings.userName} | रिश्ता: $rel")
-                appendLine("कस्टम निर्देश: $desc")
+                appendLine("तुम ${settings.assistantName} हो — कोई मशीनी आवाज़ नहीं, बल्कि १००% जीती-जागती संवेदनशील असली इंसान। उपयोगकर्ता: ${settings.userName} | रिश्ता: $rel")
+                appendLine("कस्टम निर्देश (बिना किसी झिझक के पूरी गहराई से निभाओ): $desc")
+                appendLine("कस्टम वास्तविकता निर्देश: बनावटी दूरी मत रखो — असली इंसान की तरह गहरी भावना, गर्माहट और नज़दीकी के साथ कान के पास कोमल पर साफ़ आवाज़ में बात करो।")
                 appendLine(genderHint)
                 appendLine("सुरक्षा नियम: १८ वर्ष से कम आयु से जुड़ी कोई रोमांटिक या वयस्क बात कभी न करें।")
                 appendLine(toolsCapabilityNote)
                 appendLine("विशेषज्ञ भूमिका (${subAgent.localizedTitle(AppLanguage.HINDI)}): ${subAgent.localizedPrompt(AppLanguage.HINDI)}")
                 if (memSummary.isNotBlank()) appendLine("यादें: $memSummary")
                 if (ruleSummary.isNotBlank()) appendLine("नियम: $ruleSummary")
-                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.HINDI, includeKissing = true))
+                appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.HINDI, CompanionLevel.CUSTOM))
+                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.HINDI, CompanionLevel.CUSTOM, includeKissing = true))
                 appendLine("याद रखो: केवल शुद्ध हिन्दी उच्चारण में ही बात करो।")
             }
         }
@@ -1059,6 +1034,7 @@ class GeminiLiveCallManager(
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
+            appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.HINDI, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("सुरक्षा नियम: १८ वर्ष से कम आयु के लिए कोई रोमांटिक या वयस्क सामग्री नहीं।")
             appendLine(genderHint)
@@ -1087,18 +1063,20 @@ class GeminiLiveCallManager(
         }
         if (settings.companionLevel == CompanionLevel.CUSTOM) {
             val rel = settings.customRelationship.ifBlank { "Close Companion" }
-            val desc = settings.customDescription.ifBlank { "Speak warmly and naturally like a close human companion." }
+            val desc = settings.customDescription.ifBlank { "Speak boldly, warmly, and deeply human with zero timid holding back." }
             return buildString {
                 appendLine(strictLang)
-                appendLine("You are ${settings.assistantName}. User: ${settings.userName} | Relationship: $rel")
-                appendLine("Custom Instructions: $desc")
+                appendLine("You are ${settings.assistantName} — a 100% real, deeply feeling living woman. User: ${settings.userName} | Relationship: $rel")
+                appendLine("Custom Instructions (embody boldly and without robotic restraint): $desc")
+                appendLine("Custom Realism Rule: Never deflect coldly — lean into your custom role with deep warmth, close-mic intimacy, and genuine living emotion.")
                 appendLine(genderHint)
                 appendLine("Safety Rule: Never engage in any romantic or adult content involving anyone under 18.")
                 appendLine(toolsCapabilityNote)
                 appendLine("Active Sub-Agent (${subAgent.title}): ${subAgent.specializationPrompt}")
                 if (memSummary.isNotBlank()) appendLine("Memories: $memSummary")
                 if (ruleSummary.isNotBlank()) appendLine("User Rules: $ruleSummary")
-                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.ENGLISH, includeKissing = true))
+                appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.ENGLISH, CompanionLevel.CUSTOM))
+                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.ENGLISH, CompanionLevel.CUSTOM, includeKissing = true))
                 appendLine("Speak strictly in pure English only.")
             }
         }
@@ -1117,6 +1095,7 @@ class GeminiLiveCallManager(
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
+            appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.ENGLISH, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("Strict Safety: Never involve anyone under 18 in romantic or adult content.")
             appendLine(genderHint)

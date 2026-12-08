@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -130,7 +129,6 @@ import com.example.ui.screens.SettingsHubScreen
 import com.example.ui.screens.SkillsScreen
 import com.example.ui.screens.SubAgentsScreen
 import com.example.ui.screens.VoiceEngineScreen
-import com.example.ui.screens.VoiceStudioScreen
 import com.example.ui.screens.YaadeinScreen
 import com.example.ui.theme.LocalMayaColors
 import com.example.ui.theme.MayaTheme
@@ -144,7 +142,6 @@ import kotlinx.coroutines.launch
 object MayaRoutes {
     const val HOME = "home"
     const val SCAN = "scan"
-    const val VOICE_STUDIO = "voice_studio"
     const val YAADEIN = "yaadein"
     const val CHAT = "chat"
     const val JOURNAL = "journal"
@@ -271,18 +268,6 @@ private fun AuthenticatedMayaApp(
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val attachedImageUri by viewModel.selectedImageUriForChat.collectAsStateWithLifecycle()
-    val customVoices by viewModel.customVoices.collectAsStateWithLifecycle()
-    val isStudioGenerating by viewModel.isStudioGenerating.collectAsStateWithLifecycle()
-    val isStudioPlaying by viewModel.isStudioPlaying.collectAsStateWithLifecycle()
-    val studioAudioBytes by viewModel.studioAudioBytes.collectAsStateWithLifecycle()
-    val studioAudioTitle by viewModel.studioAudioTitle.collectAsStateWithLifecycle()
-    val studioError by viewModel.studioError.collectAsStateWithLifecycle()
-    val isStudioCreatingVoice by viewModel.isStudioCreatingVoice.collectAsStateWithLifecycle()
-    val isRecordingSample by viewModel.isRecordingSample.collectAsStateWithLifecycle()
-    val isRecordingConsent by viewModel.isRecordingConsent.collectAsStateWithLifecycle()
-    val recordSeconds by viewModel.recordSeconds.collectAsStateWithLifecycle()
-    val cloneSampleAudio by viewModel.cloneSampleAudio.collectAsStateWithLifecycle()
-    val cloneConsentAudio by viewModel.cloneConsentAudio.collectAsStateWithLifecycle()
 
     val darkTheme = settings.darkThemeOverride ?: isSystemInDarkTheme()
     val strings = remember(settings.language) { mayaStringsFor(settings.language) }
@@ -367,7 +352,7 @@ private fun AuthenticatedMayaApp(
         }
 
         val primaryTabRoutes = remember {
-            setOf(MayaRoutes.HOME, MayaRoutes.SCAN, MayaRoutes.VOICE_STUDIO, MayaRoutes.YAADEIN, MayaRoutes.CHAT)
+            setOf(MayaRoutes.HOME, MayaRoutes.SCAN, MayaRoutes.YAADEIN, MayaRoutes.CHAT)
         }
         val isPrimaryTab = currentRoute in primaryTabRoutes
         val unreadCount = remember(notifications) { notifications.count { !it.read } }
@@ -375,7 +360,6 @@ private fun AuthenticatedMayaApp(
         val topBarTitle = when (currentRoute) {
             MayaRoutes.HOME -> settings.assistantName
             MayaRoutes.SCAN -> strings.scanTitle
-            MayaRoutes.VOICE_STUDIO -> strings.voiceStudioTitle
             MayaRoutes.YAADEIN -> strings.memoriesTitle
             MayaRoutes.CHAT -> strings.chatScreenTitle(settings.assistantName)
             MayaRoutes.JOURNAL -> strings.drawerJournalTitle
@@ -605,45 +589,6 @@ private fun AuthenticatedMayaApp(
                                         onAnalyzeScan = { prompt, uri ->
                                             viewModel.analyzeScan(prompt, uri)
                                         }
-                                    )
-                                }
-
-                                composable(MayaRoutes.VOICE_STUDIO) {
-                                    VoiceStudioScreen(
-                                        customVoices = customVoices,
-                                        isGenerating = isStudioGenerating,
-                                        isPlaying = isStudioPlaying,
-                                        generatedWavBytes = studioAudioBytes,
-                                        generatedTitle = studioAudioTitle,
-                                        studioError = studioError,
-                                        isCreatingVoice = isStudioCreatingVoice,
-                                        isRecordingSample = isRecordingSample,
-                                        isRecordingConsent = isRecordingConsent,
-                                        recordSeconds = recordSeconds,
-                                        sampleAudio = cloneSampleAudio,
-                                        consentAudio = cloneConsentAudio,
-                                        onClearError = { viewModel.clearStudioError() },
-                                        onGenerateSingle = { text, voice, emotion ->
-                                            viewModel.generateSingleStudioVoice(text, voice, emotion)
-                                        },
-                                        onGenerateDialogue = { turns, boy, girl, emotion ->
-                                            viewModel.generateDialogueStudioVoice(turns, boy, girl, emotion)
-                                        },
-                                        onTogglePlay = { viewModel.togglePlayStudioAudio() },
-                                        onDownloadAudio = { viewModel.downloadStudioAudio() },
-                                        onShareAudio = { viewModel.shareStudioAudio(context) },
-                                        onStartSampleRecord = { viewModel.startCloneSampleRecording() },
-                                        onStopSampleRecord = { viewModel.stopCloneSampleRecording() },
-                                        onImportSampleUri = { viewModel.importCloneSampleUri(it) },
-                                        onStartConsentRecord = { viewModel.startCloneConsentRecording() },
-                                        onStopConsentRecord = { viewModel.stopCloneConsentRecording() },
-                                        onCreateClonedVoice = { name, gender ->
-                                            viewModel.createClonedVoice(name, gender)
-                                        },
-                                        onCreateDesignedVoice = { name, gender, prompt ->
-                                            viewModel.createDesignedVoice(name, gender, prompt)
-                                        },
-                                        onDeleteCustomVoice = { viewModel.deleteCustomVoice(it) }
                                     )
                                 }
 
@@ -981,7 +926,6 @@ private fun MayaDrawerContent(
             }
 
             DrawerPill(Icons.Default.Call, strings.authFeatureLiveVoiceTitle, onClick = onStartLiveCall)
-            DrawerPill(Icons.Default.GraphicEq, strings.voiceStudioTitle) { onNavigate(MayaRoutes.VOICE_STUDIO) }
             DrawerPill(Icons.Default.Bolt, strings.drawerPhoneControlTitle) { onNavigate(MayaRoutes.PHONE_CONTROL) }
             DrawerPill(Icons.Default.Code, strings.drawerCodingTitle) { onNavigate(MayaRoutes.CODING) }
             DrawerPill(Icons.Default.SportsEsports, strings.drawerGamesTitle) { onNavigate(MayaRoutes.GAMES) }

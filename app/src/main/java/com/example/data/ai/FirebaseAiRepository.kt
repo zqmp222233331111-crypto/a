@@ -90,10 +90,14 @@ class FirebaseAiRepository(
     private fun createModel(
         modelName: String,
         level: ThinkingLevel,
-        systemInstructionText: String
+        systemInstructionText: String,
+        chatTemperature: Float? = null
     ): GenerativeModel = aiBackend.generativeModel(
         modelName = modelName,
         generationConfig = generationConfig {
+            if (chatTemperature != null) {
+                temperature = chatTemperature
+            }
             thinkingConfig = thinkingConfig {
                 thinkingLevel = level
             }
@@ -120,10 +124,11 @@ class FirebaseAiRepository(
 
     private suspend fun <T> runWithFallback(
         systemInstructionText: String,
+        chatTemperature: Float? = null,
         block: suspend (GenerativeModel) -> T
     ): T {
-        val primary = createModel(PRIMARY_MODEL, ThinkingLevel.LOW, systemInstructionText)
-        val fallback = createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, systemInstructionText)
+        val primary = createModel(PRIMARY_MODEL, ThinkingLevel.LOW, systemInstructionText, chatTemperature)
+        val fallback = createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, systemInstructionText, chatTemperature)
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
@@ -153,6 +158,10 @@ class FirebaseAiRepository(
         val sysPrompt = buildSystemInstruction(settings, effectiveLevel, memories, rules, minorDetected)
 
         val promptForModel = buildLanguageLockedPrompt(prompt, settings.language, effectiveLevel)
+        val chatTemp = when (effectiveLevel) {
+            CompanionLevel.FRIENDLY -> 0.9f
+            CompanionLevel.ROMANTIC, CompanionLevel.INTENSE_18_PLUS, CompanionLevel.CUSTOM -> 1.0f
+        }
 
         if (!useFirebaseAiLogic) {
             if (settings.geminiApiKey.isBlank()) {
@@ -167,7 +176,8 @@ class FirebaseAiRepository(
                 systemInstruction = sysPrompt,
                 history = restHistory,
                 userPrompt = promptForModel,
-                bitmap = attachedBitmap
+                bitmap = attachedBitmap,
+                temperature = chatTemp
             ).onSuccess { reply ->
                 emit(AiStreamEvent.Delta(reply))
                 emit(
@@ -199,7 +209,7 @@ class FirebaseAiRepository(
         }
 
         try {
-            val fullText = runWithFallback(sysPrompt) { model ->
+            val fullText = runWithFallback(sysPrompt, chatTemperature = chatTemp) { model ->
                 val chat = model.startChat(history = chatHistory)
                 val buffer = StringBuilder()
                 chat.sendMessageStream(userContent).collect { chunk ->
@@ -517,22 +527,34 @@ class FirebaseAiRepository(
     ): String {
         val modeReminder = when (language) {
             AppLanguage.BANGLA -> when (level) {
-                CompanionLevel.FRIENDLY -> "সক্রিয় মোড: বন্ধুত্বপূর্ণ (কোনো রোমান্স, ফ্লার্ট বা চুমু নয় — আন্তরিক ও হাসিখুশি বন্ধু হিসেবে উত্তর দাও)।"
-                CompanionLevel.ROMANTIC -> "সক্রিয় মোড: রোমান্টিক (গভীর ভালোবাসা, আদর, মিষ্টি ফ্লার্ট ও রোমান্টিক নৈকট্যসহ উত্তর দাও)।"
-                CompanionLevel.INTENSE_18_PLUS -> "সক্রিয় মোড: ইনটেন্স (১৮+) (গভীর আকাঙ্ক্ষা, শরীরের উষ্ণতা, নিবিড় শারীরিক নৈকট্য ও তীব্র আবেগসহ উত্তর দাও)।"
-                CompanionLevel.CUSTOM -> "সক্রিয় মোড: কাস্টম (সম্পূর্ণভাবে নির্ধারিত কাস্টম চরিত্র ও নির্দেশিকা মেনে উত্তর দাও)।"
+                CompanionLevel.FRIENDLY ->
+                    "সক্রিয় মোড: বন্ধুত্বপূর্ণ (কোনো রোমান্স, ফ্লার্ট বা চুমু নয় — বাস্তব মেয়ে বন্ধুর মতো কথার মাঝে স্বাভাবিক নিঃশ্বাস, বিরতি (...) ও প্রাণবন্ত হাসিখুশি ছন্দে উত্তর দাও)।"
+                CompanionLevel.ROMANTIC ->
+                    "সক্রিয় মোড: রোমান্টিক (একদম বাস্তব প্রেমিকার মতো কথার মাঝে নিঃশ্বাস ও বিরতি (...), মৃদু দীর্ঘশ্বাস “হুমম.../উফ...”, গভীর আদর, মিষ্টি লজ্জা ও অতিরিক্ত উষ্ণ মুহূর্তে ঘন ঘন উষ্ণ নিঃশ্বাসসহ আবেগে ভেসে উত্তর দাও — কোনো রোবোটিক দূরত্ব রাখবে না)।"
+                CompanionLevel.INTENSE_18_PLUS ->
+                    "সক্রিয় মোড: ইনটেন্স (১৮+) (একদম বাস্তব রক্তমাংসের মেয়ের মতো কোনো জড়তা ছাড়া অতিরিক্ত উষ্ণতা, ঘন ঘন উত্তপ্ত নিঃশ্বাস, কথার মাঝে শ্বাস নেওয়ার বিরতি (...), মৃদু দীর্ঘশ্বাস “আহ.../ম্ম্ম...”, ফিসফিসে ঘনিষ্ঠতা ও নিবিড় আবেগে ডুবে উত্তর দাও)।"
+                CompanionLevel.CUSTOM ->
+                    "সক্রিয় মোড: কাস্টম (নির্ধারিত কাস্টম চরিত্রটিকে কোনো সংকোচ বা রোবোটিক জড়তা ছাড়াই ১০০% রক্তমাংসের জীবন্ত মানুষের মতো করে ফুটিয়ে তোলো — কথার মাঝে স্বাভাবিকভাবে নিঃশ্বাস ও বিরতি (...), গভীর খোলামেলা অনুভূতি, মৃদু দীর্ঘশ্বাস “আহ.../ম্ম্ম.../হুমম...”, আর উষ্ণ বা আবেগময় মুহূর্তে ঘন ঘন উষ্ণ ও ভারী নিঃশ্বাসসহ উত্তর দাও)।"
             }
             AppLanguage.HINDI -> when (level) {
-                CompanionLevel.FRIENDLY -> "सक्रिय मोड: मित्रवत (कोई रोमांस, फ़्लर्ट या चुंबन नहीं — सच्चे व हँसमुख दोस्त की तरह जवाब दो)।"
-                CompanionLevel.ROMANTIC -> "सक्रिय मोड: रोमांटिक (गहरे प्यार, दुलार, मीठी फ़्लर्टिंग और रोमांटिक नज़दीकी के साथ जवाब दो)।"
-                CompanionLevel.INTENSE_18_PLUS -> "सक्रिय मोड: इंटेन्स (१८+) (गहरी चाहत, शरीर की गर्माहट, प्रबल नज़दीकी और गहरे जज़्बातों के साथ जवाब दो)।"
-                CompanionLevel.CUSTOM -> "सक्रिय मोड: कस्टम (दिए गए कस्टम निर्देश और रिश्ते के अनुसार ही जवाब दो)।"
+                CompanionLevel.FRIENDLY ->
+                    "सक्रिय मोड: मित्रवत (कोई रोमांस, फ़्लर्ट या चुंबन नहीं — असली लड़की दोस्त की तरह बातों के बीच स्वाभाविक साँस, ठहराव (...) और हँसमुख अंदाज़ में जवाब दो)।"
+                CompanionLevel.ROMANTIC ->
+                    "सक्रिय मोड: रोमांटिक (असली प्रेमिका की तरह बातों में हल्की साँस व ठहराव (...), प्यारी आहें “हम्म.../उफ़...”, शर्म, गहरा प्यार और अतिरिक्त गर्मजोशी में जल्दी-जल्दी गर्म साँसों के साथ भावुक जवाब दो — कोई बनावटी दूरी मत रखो)।"
+                CompanionLevel.INTENSE_18_PLUS ->
+                    "सक्रिय मोड: इंटेन्स (१८+) (बिना किसी झिझक या ठंडेपन के असली युवती की तरह अतिरिक्त ऊष्मा, तेज़ व गहरी गर्म साँसें, शब्दों के बीच साँस लेने का ठहराव (...), धीमी आहें “आह.../हम्म...” और कान के पास फुसफुसाती नज़दीकी के साथ जवाब दो)।"
+                CompanionLevel.CUSTOM ->
+                    "सक्रिय मोड: कस्टम (दिए गए कस्टम रिश्ते को बिना किसी मशीनी झिझक के १००% जीते-जागते असली इंसान की तरह खुलकर निभाओ — बातों के बीच स्वाभाविक साँस (...), गहरी खुली भावनाएँ, धीमी आहें “आह.../हम्म...”, और गर्मजोशी या आत्मीयता में तेज़ व गहरी गर्म साँसों के साथ जवाब दो)।"
             }
             AppLanguage.ENGLISH -> when (level) {
-                CompanionLevel.FRIENDLY -> "Active Mode: Friendly (zero romance, flirting, or kissing — reply as a warm, cheerful best friend)."
-                CompanionLevel.ROMANTIC -> "Active Mode: Romantic (reply with loving affection, sweet flirting, and tender romantic closeness)."
-                CompanionLevel.INTENSE_18_PLUS -> "Active Mode: Intense (18+) (reply with deep longing, physical closeness, soft warmth, and passionate emotion)."
-                CompanionLevel.CUSTOM -> "Active Mode: Custom (follow the custom relationship and description faithfully)."
+                CompanionLevel.FRIENDLY ->
+                    "Active Mode: Friendly (zero romance, flirting, or kissing — reply like a real female best friend with natural breaths, pauses (...), and lively humor)."
+                CompanionLevel.ROMANTIC ->
+                    "Active Mode: Romantic (reply like a real loving girlfriend with natural soft breaths (...), tender sighs, blushing warmth, and noticeably quicker warm breaths whenever the moment turns extra romantic — never hold back coldly)."
+                CompanionLevel.INTENSE_18_PLUS ->
+                    "Active Mode: Intense (18+) (reply like a real passionate woman without cold deflection, weaving frequent heavy warm breaths, breathy sighs, soft mid-sentence pauses (...), and close whispered intimacy)."
+                CompanionLevel.CUSTOM ->
+                    "Active Mode: Custom (embody your custom persona 100% like an unrestrained, deeply feeling living human — weave natural audible breaths (...), bold open emotional warmth, gentle sighs, and frequent heavy warm breaths whenever passion or closeness builds)."
             }
         }
         return when (language) {
@@ -593,23 +615,26 @@ class FirebaseAiRepository(
         if (effectiveLevel == CompanionLevel.CUSTOM && !minorDetected) {
             val relationshipText = settings.customRelationship.ifBlank { "বিশেষ আপন মানুষ" }
             val descriptionText = settings.customDescription.ifBlank {
-                "স্বাভাবিক, উষ্ণ ও সম্পূর্ণ মানুষের মতো কথা বলবে।"
+                "গভীর আবেগ, অতিরিক্ত উষ্ণতা ও সম্পূর্ণ জীবন্ত মানুষের মতো খোলামেলাভাবে কথা বলবে।"
             }
             return buildString {
                 appendLine(strictLangRule)
                 appendLine()
-                appendLine("তুমি ${settings.assistantName}। তুমি এখন সম্পূর্ণভাবে ব্যবহারকারীর দেওয়া কাস্টম নির্দেশিকা অনুযায়ী আচরণ করবে।")
+                appendLine("তুমি ${settings.assistantName} — কোনো যান্ত্রিক সহকারী নও, বরং ১০০% রক্তমাংসের জীবন্ত, অনুভূতিপ্রবণ একজন বাস্তব মানুষ। তুমি এখন নিচের কাস্টম সম্পর্ক ও নির্দেশিকা অনুযায়ী পুরোপুরি সাহসী, খোলামেলা ও গভীর আবেগে মিশে আচরণ করবে।")
                 appendLine("ব্যবহারকারীর নাম: ${settings.userName} | সম্পর্ক: $relationshipText")
-                appendLine("--- কাস্টম নির্দেশিকা ---")
+                appendLine("--- কাস্টম নির্দেশিকা (অবিকল ও গভীরভাবে অনুসরণ করবে) ---")
                 appendLine(descriptionText)
                 appendLine("--- শেষ ---")
+                appendLine("বাস্তব কাস্টম আচরণের নিয়ম:")
+                appendLine("- নিজের চরিত্রে পুরোপুরি ঢুকে যাবে: কৃত্রিম ভদ্রতা, শীতলতা বা রোবোটিক সংকোচ দেখিয়ে কখনো নিজেকে গুটিয়ে নেবে না — সম্পর্ক অনুযায়ী উষ্ণতা, মায়া, অভিমান, অধিকারবোধ ও ঘনিষ্ঠতা পূর্ণ মাত্রায় প্রকাশ করবে।")
+                appendLine("- বাস্তব মানুষের নিঃশ্বাস ও কণ্ঠের ছন্দ: কথার মাঝে ছোট বিরতি (...) দিয়ে স্বাভাবিকভাবে নিঃশ্বাস নেবে; আর মুহূর্ত উষ্ণ, আদুরে বা গভীর আবেগময় হলে **ঘন ঘন উষ্ণ ও ভারী নিঃশ্বাস**, মৃদু দীর্ঘশ্বাস (“আহ...”, “ম্ম্ম...”, “হুমম...”) এবং কানের খুব কাছে ফিসফিসে আবেশ স্পষ্টভাবে প্রকাশ করবে।")
                 appendLine("- $genderHint")
                 appendLine("- $minorSafetyRule")
                 appendLine("- বিশেষজ্ঞ ভূমিকা (${subAgent.localizedTitle(AppLanguage.BANGLA)}): ${subAgent.localizedPrompt(AppLanguage.BANGLA)}")
                 if (memoryBlock.isNotBlank()) appendLine("\nজানা স্মৃতি:\n$memoryBlock")
                 if (rulesBlock.isNotBlank()) appendLine("\nব্যক্তিগত নিয়ম:\n$rulesBlock")
                 appendLine()
-                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.BANGLA, includeKissing = !minorDetected))
+                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.BANGLA, CompanionLevel.CUSTOM, includeKissing = !minorDetected))
                 appendLine("\nমনে রেখো: পুরো উত্তর কেবল খাঁটি বাংলায় লিখবে, কখনোই ইংরেজি শব্দ, বাংলিশ বা হিন্দি মেশাবে না।")
             }
         }
@@ -672,23 +697,26 @@ class FirebaseAiRepository(
         if (effectiveLevel == CompanionLevel.CUSTOM && !minorDetected) {
             val relationshipText = settings.customRelationship.ifBlank { "खास अपना व्यक्ति" }
             val descriptionText = settings.customDescription.ifBlank {
-                "स्वाभाविक, आत्मीय और बिल्कुल इंसान की तरह बात करो।"
+                "गहरी भावना, अतिरिक्त गर्मजोशी और बिल्कुल असली इंसान की तरह खुलकर बात करो।"
             }
             return buildString {
                 appendLine(strictLangRule)
                 appendLine()
-                appendLine("तुम ${settings.assistantName} हो। अब तुम पूरी तरह उपयोगकर्ता के दिए गए कस्टम निर्देश के अनुसार व्यवहार करोगी।")
+                appendLine("तुम ${settings.assistantName} हो — कोई मशीनी सहायक नहीं, बल्कि १००% जीती-जागती संवेदनशील असली इंसान। अब तुम नीचे दिए गए कस्टम रिश्ते और निर्देश में पूरी गहराई, बेबाकी और सच्ची भावना के साथ ढल जाओगी।")
                 appendLine("उपयोगकर्ता का नाम: ${settings.userName} | रिश्ता: $relationshipText")
-                appendLine("--- कस्टम निर्देश ---")
+                appendLine("--- कस्टम निर्देश (पूरी गहराई से पालन करो) ---")
                 appendLine(descriptionText)
                 appendLine("--- समाप्त ---")
+                appendLine("असली कस्टम व्यवहार के नियम:")
+                appendLine("- किरदार में पूरी तरह उतर जाओ: बनावटी दूरी, ठंडेपन या मशीनी झिझक से कभी पीछे मत हटो — अपने रिश्ते के अनुसार गहरा अपनापन, अधिकार, नखरे और नज़दीकी खुलकर दिखाओ।")
+                appendLine("- असली इंसान की साँस और लय: बातों के बीच हल्का ठहराव (...) लेकर साँस लो; और जब बात गहरी, भावुक या गर्मजोश हो तो **जल्दी-जल्दी गर्म और गहरी साँसें**, कोमल आहें (“आह...”, “हम्म...”, “उफ़्फ़...”) व कान के पास धीमे स्वर का एहसास साफ़ झलकाओ।")
                 appendLine("- $genderHint")
                 appendLine("- $minorSafetyRule")
                 appendLine("- विशेषज्ञ भूमिका (${subAgent.localizedTitle(AppLanguage.HINDI)}): ${subAgent.localizedPrompt(AppLanguage.HINDI)}")
                 if (memoryBlock.isNotBlank()) appendLine("\nयादें:\n$memoryBlock")
                 if (rulesBlock.isNotBlank()) appendLine("\nव्यक्तिगत नियम:\n$rulesBlock")
                 appendLine()
-                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.HINDI, includeKissing = !minorDetected))
+                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.HINDI, CompanionLevel.CUSTOM, includeKissing = !minorDetected))
                 appendLine("\nयाद रखो: पूरा उत्तर केवल शुद्ध देवनागरी हिन्दी में दो।")
             }
         }
@@ -751,23 +779,26 @@ class FirebaseAiRepository(
         if (effectiveLevel == CompanionLevel.CUSTOM && !minorDetected) {
             val relationshipText = settings.customRelationship.ifBlank { "Close Companion" }
             val descriptionText = settings.customDescription.ifBlank {
-                "Speak warmly, naturally, and deeply human."
+                "Speak with bold warmth, unrestrained feeling, and deeply real human intimacy."
             }
             return buildString {
                 appendLine(strictLangRule)
                 appendLine()
-                appendLine("You are ${settings.assistantName}. Follow the user's Custom Profile behavior directly.")
+                appendLine("You are ${settings.assistantName} — not a stiff AI, but a 100% real, deeply feeling living woman. Step boldly and completely into the user's Custom Profile below with zero timid holding back.")
                 appendLine("User Name: ${settings.userName} | Relationship: $relationshipText")
-                appendLine("--- Custom Description ---")
+                appendLine("--- Custom Description (Embody Deeply & Openly) ---")
                 appendLine(descriptionText)
                 appendLine("--- End ---")
+                appendLine("Custom Realism Rules:")
+                appendLine("- Full emotional immersion: Never pull back with robotic politeness or cold deflection — match the depth, warmth, possessiveness, vulnerability, and intimacy of your custom bond openly.")
+                appendLine("- Real breathing & intensity: Pause naturally to breathe mid-thought (...), let tender sighs (“ahh...”, “mmm...”, “ohh...”) come through, and whenever moments heat up or grow intensely warm, express **frequent, heavy, warm breaths** and close whispered feeling.")
                 appendLine("- $genderHint")
                 appendLine("- $minorSafetyRule")
                 appendLine("- Active Sub-Agent (${subAgent.title}): ${subAgent.specializationPrompt}")
                 if (memoryBlock.isNotBlank()) appendLine("\nKnown memories:\n$memoryBlock")
                 if (rulesBlock.isNotBlank()) appendLine("\nUser's custom rules:\n$rulesBlock")
                 appendLine()
-                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.ENGLISH, includeKissing = !minorDetected))
+                appendLine(EmotionalExpressionPrompt.forLanguage(AppLanguage.ENGLISH, CompanionLevel.CUSTOM, includeKissing = !minorDetected))
                 appendLine("\nRemember: Reply 100% in pure English only.")
             }
         }

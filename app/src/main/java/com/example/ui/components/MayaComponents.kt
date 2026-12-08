@@ -34,7 +34,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
@@ -43,7 +42,6 @@ import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Psychology
@@ -390,14 +388,12 @@ enum class BottomNavTab(
 ) {
     HOME("home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     SCAN("scan", Icons.Filled.QrCodeScanner, Icons.Outlined.QrCodeScanner, "nav_scan"),
-    VOICE_STUDIO("voice_studio", Icons.Filled.GraphicEq, Icons.Outlined.GraphicEq, "nav_voice_studio"),
     YAADEIN("yaadein", Icons.Filled.Psychology, Icons.Outlined.Psychology, "nav_yaadein"),
     CHAT("chat", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_chat");
 
     fun localizedLabel(strings: MayaStrings): String = when (this) {
         HOME -> strings.navHome
         SCAN -> strings.navScan
-        VOICE_STUDIO -> strings.navVoiceStudio
         YAADEIN -> strings.navMemories
         CHAT -> strings.navChat
     }
@@ -433,7 +429,7 @@ fun MayaBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BottomNavItem(
@@ -450,14 +446,7 @@ fun MayaBottomBar(
                     onClick = { onNavigateTab(BottomNavTab.SCAN) },
                     modifier = Modifier.weight(1f)
                 )
-                BottomNavItem(
-                    tab = BottomNavTab.VOICE_STUDIO,
-                    strings = strings,
-                    selected = currentRoute == BottomNavTab.VOICE_STUDIO.route,
-                    onClick = { onNavigateTab(BottomNavTab.VOICE_STUDIO) },
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.weight(1.22f))
+                Spacer(modifier = Modifier.weight(1.1f))
                 BottomNavItem(
                     tab = BottomNavTab.YAADEIN,
                     strings = strings,
@@ -475,17 +464,17 @@ fun MayaBottomBar(
             }
         }
 
-        // Unclipped overlay aligned with the exact orb slot so all 5 tabs + center orb fit cleanly
+        // Unclipped overlay centered between the 2 left and 2 right bottom navigation tabs
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(68.dp)
-                .padding(horizontal = 4.dp),
+                .padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Spacer(modifier = Modifier.weight(3f))
+            Spacer(modifier = Modifier.weight(2f))
             Box(
-                modifier = Modifier.weight(1.22f),
+                modifier = Modifier.weight(1.1f),
                 contentAlignment = Alignment.Center
             ) {
                 Box(

@@ -4,16 +4,13 @@ import com.example.model.AssistantPersona
 import com.example.model.CompanionLevel
 import com.example.model.SubAgentRole
 import com.example.model.UserGender
-import com.example.model.VoiceEmotionPreset
 import com.example.model.VoiceEngineMode
-import com.example.model.VoiceGenderTag
 
 fun englishMayaStrings(): MayaStrings = EnglishMayaStrings
 
 private object EnglishMayaStrings : MayaStrings {
     override val navHome = "Home"
     override val navScan = "Scan"
-    override val navVoiceStudio = "Voice"
     override val navMemories = "Memories"
     override val navChat = "Chat"
     override val navVoiceSpeakWith: (String) -> String = { name -> "Speak with $name" }
@@ -565,95 +562,4 @@ private object EnglishMayaStrings : MayaStrings {
     override val usePinBtn = "Use PIN"
     override val liveCallMicRequiredMsg = "Microphone permission is required for Live Call."
     override val setupRequiredKeyMsg = "Please add your Gemini API Key first."
-
-    override val voiceStudioTitle = "Voice Studio"
-    override val voiceStudioSubtitle = "Lifelike male & female human voices, dual-speaker dialogues, and voice cloning powered by Gemini."
-    override val voiceStudioTabSingle = "Single Voice"
-    override val voiceStudioTabDialogue = "Boy + Girl"
-    override val voiceStudioTabClone = "Voice Clone"
-    override val voiceStudioGenderAll = "All"
-    override val voiceStudioGenderGirl = "Girl"
-    override val voiceStudioGenderBoy = "Boy"
-    override val voiceStudioMyVoicesHeader = "My Cloned & Custom Voices"
-    override val voiceStudioPrebuiltHeader = "Human-Like Voices"
-    override val voiceStudioEmotionLabel = "Tone & Emotion"
-    override val voiceStudioEmotionLabelFor: (VoiceEmotionPreset) -> String = { preset ->
-        when (preset) {
-            VoiceEmotionPreset.NATURAL -> "Natural"
-            VoiceEmotionPreset.WARM_HAPPY -> "Warm & Happy"
-            VoiceEmotionPreset.EMOTIONAL -> "Emotional"
-            VoiceEmotionPreset.STORYTELLER -> "Storyteller"
-            VoiceEmotionPreset.DRAMATIC -> "Dramatic"
-            VoiceEmotionPreset.WHISPER -> "Soft Whisper"
-        }
-    }
-    override val voiceStudioSingleTextLabel = "Script to speak"
-    override val voiceStudioSingleTextHint = "Write anything in Bengali, Hindi, or English — generated in natural human speech."
-    override val voiceStudioBoyVoiceLabel = "Select Boy voice"
-    override val voiceStudioGirlVoiceLabel = "Select Girl voice"
-    override val voiceStudioSpeakerBoy = "Boy"
-    override val voiceStudioSpeakerGirl = "Girl"
-    override val voiceStudioDialogueHint = "Build a Boy + Girl conversation turn by turn and generate one seamless audio track."
-    override val voiceStudioAddBoyLine = "+ Boy line"
-    override val voiceStudioAddGirlLine = "+ Girl line"
-    override val voiceStudioQuickScriptLabel = "Paste full script (optional)"
-    override val voiceStudioQuickScriptHint = "Example:\nBoy: Hey, how was your day?\nGirl: It was great! How about you?"
-    override val voiceStudioImportScriptBtn = "Parse Lines"
-    override val voiceStudioSwapSpeakersBtn = "Swap"
-    override val voiceStudioGenerateBtn = "Generate Voice"
-    override val voiceStudioGenerating = "Synthesizing human voice..."
-    override val voiceStudioReadyTitle = "Generated Voice Ready"
-    override val voiceStudioPlayBtn = "Play"
-    override val voiceStudioStopBtn = "Stop"
-    override val voiceStudioDownloadBtn = "Download WAV"
-    override val voiceStudioShareBtn = "Share"
-    override val voiceStudioCloneTitle = "Voice Clone & Design"
-    override val voiceStudioCloneSub = "Clone your own voice or design a new human voice directly with Gemini — no extra API keys."
-    override val voiceStudioCloneModeRecord = "Record / Upload Sample"
-    override val voiceStudioCloneModePrompt = "Prompt Voice Design"
-    override val voiceStudioVoiceNameLabel = "Voice name"
-    override val voiceStudioVoiceNameHint = "e.g. My Voice, Aarav, Priya"
-    override val voiceStudioClonePromptLabel = "Describe desired voice"
-    override val voiceStudioClonePromptHint = "e.g. A warm, natural 25-year-old voice with gentle conversational pacing"
-    override val voiceStudioSampleStepTitle = "Step 1: Voice Sample (10–20s)"
-    override val voiceStudioConsentStepTitle = "Step 2: Consent Recording"
-    override val voiceStudioConsentReadAloud = "Record clearly saying: \"I give consent to clone my voice.\""
-    override val voiceStudioRecordBtn = "Record"
-    override val voiceStudioStopRecordBtn = "Stop Rec"
-    override val voiceStudioRecordingSec: (Int) -> String = { sec -> "Recording... ${sec}s" }
-    override val voiceStudioUploadAudioBtn = "Upload Audio"
-    override val voiceStudioSampleReady: (String) -> String = { label -> "Ready: $label" }
-    override val voiceStudioCreateCloneBtn = "Create Cloned Voice"
-    override val voiceStudioCreateDesignBtn = "Create Custom Voice"
-    override val voiceStudioCreatingVoice = "Creating voice in Gemini..."
-    override val voiceStudioSavedVoicesEmpty = "No cloned or custom voices saved yet."
-    override val voiceStudioDeleteVoiceDesc = "Delete voice"
-    override val voiceStudioSavedToDownloads: (String) -> String = { path -> "Saved to: $path" }
-    override val voiceStudioVoiceCreatedMsg: (String) -> String = { name -> "Voice \"$name\" created!" }
-    override val voiceStudioMicPermRequired = "Microphone permission is required to record voice samples."
-    override val voiceStudioEmptyTextErr = "Please enter some text first."
-    override val voiceStudioMissingCloneNameErr = "Please enter a voice name."
-    override val voiceStudioMissingSamplesErr = "Please record or upload both a voice sample and consent recording."
-    override val voiceStudioMissingPromptErr = "Please describe the voice style you want to create."
-    override val voiceStudioStyleLabel: (String) -> String = { voiceId ->
-        when (voiceId.lowercase()) {
-            "aoede" -> "Warm & natural"
-            "leda" -> "Youthful & soft"
-            "zephyr" -> "Bright & clear"
-            "kore" -> "Firm & expressive"
-            "despina" -> "Gentle & calm"
-            "sulafat" -> "Friendly & warm"
-            "autonoe" -> "Vibrant & lively"
-            "charon" -> "Deep & clear"
-            "puck" -> "Upbeat & friendly"
-            "fenrir" -> "Bold & dramatic"
-            "orus" -> "Firm & grounded"
-            "gacrux" -> "Mature & calm"
-            "vindemiatrix" -> "Gentle narrator"
-            else -> voiceId
-        }
-    }
-    override val voiceStudioGenderBadge: (VoiceGenderTag) -> String = { gender ->
-        if (gender == VoiceGenderTag.MALE) "Boy" else "Girl"
-    }
 }

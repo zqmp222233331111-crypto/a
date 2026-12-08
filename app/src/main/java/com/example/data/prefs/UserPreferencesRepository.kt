@@ -10,17 +10,13 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
 import com.example.model.CompanionLevel
-import com.example.model.CustomVoiceRecord
 import com.example.model.MusicAppChoice
 import com.example.model.SubAgentRole
 import com.example.model.UserGender
 import com.example.model.UserSettings
 import com.example.model.VoiceEngineMode
-import com.example.model.VoiceGenderTag
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import org.json.JSONArray
-import org.json.JSONObject
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "maya_user_prefs")
 
@@ -51,7 +47,6 @@ class UserPreferencesRepository(private val context: Context) {
         val SETUP_COMPLETED = booleanPreferencesKey("setup_completed")
         val CUSTOM_RELATIONSHIP = stringPreferencesKey("custom_relationship")
         val CUSTOM_DESCRIPTION = stringPreferencesKey("custom_description")
-        val CUSTOM_VOICES_JSON = stringPreferencesKey("custom_voices_json")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -209,64 +204,5 @@ class UserPreferencesRepository(private val context: Context) {
             prefs[Keys.CUSTOM_DESCRIPTION] = description.trim()
             prefs[Keys.COMPANION_LEVEL] = CompanionLevel.CUSTOM.id
         }
-    }
-
-    val customVoicesFlow: Flow<List<CustomVoiceRecord>> = context.dataStore.data.map { prefs ->
-        decodeCustomVoices(prefs[Keys.CUSTOM_VOICES_JSON].orEmpty())
-    }
-
-    suspend fun addCustomVoice(record: CustomVoiceRecord) {
-        context.dataStore.edit { prefs ->
-            val current = decodeCustomVoices(prefs[Keys.CUSTOM_VOICES_JSON].orEmpty()).toMutableList()
-            current.removeAll { it.id == record.id || it.geminiVoiceId == record.geminiVoiceId }
-            current.add(0, record)
-            prefs[Keys.CUSTOM_VOICES_JSON] = encodeCustomVoices(current)
-        }
-    }
-
-    suspend fun deleteCustomVoice(id: String) {
-        context.dataStore.edit { prefs ->
-            val current = decodeCustomVoices(prefs[Keys.CUSTOM_VOICES_JSON].orEmpty())
-                .filterNot { it.id == id }
-            prefs[Keys.CUSTOM_VOICES_JSON] = encodeCustomVoices(current)
-        }
-    }
-
-    private fun decodeCustomVoices(raw: String): List<CustomVoiceRecord> {
-        if (raw.isBlank()) return emptyList()
-        return runCatching {
-            val arr = JSONArray(raw)
-            (0 until arr.length()).mapNotNull { idx ->
-                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
-                val geminiId = obj.optString("geminiVoiceId").trim()
-                if (geminiId.isBlank()) return@mapNotNull null
-                CustomVoiceRecord(
-                    id = obj.optString("id").ifBlank { geminiId },
-                    displayName = obj.optString("displayName").ifBlank { "Custom Voice" },
-                    gender = VoiceGenderTag.fromId(obj.optString("gender")),
-                    languageCode = obj.optString("languageCode").ifBlank { "en-US" },
-                    geminiVoiceId = geminiId,
-                    sourceType = obj.optString("sourceType").ifBlank { "replicated" },
-                    createdAtMs = obj.optLong("createdAtMs", System.currentTimeMillis())
-                )
-            }
-        }.getOrDefault(emptyList())
-    }
-
-    private fun encodeCustomVoices(list: List<CustomVoiceRecord>): String {
-        val arr = JSONArray()
-        list.forEach { item ->
-            arr.put(
-                JSONObject()
-                    .put("id", item.id)
-                    .put("displayName", item.displayName)
-                    .put("gender", item.gender.id)
-                    .put("languageCode", item.languageCode)
-                    .put("geminiVoiceId", item.geminiVoiceId)
-                    .put("sourceType", item.sourceType)
-                    .put("createdAtMs", item.createdAtMs)
-            )
-        }
-        return arr.toString()
     }
 }

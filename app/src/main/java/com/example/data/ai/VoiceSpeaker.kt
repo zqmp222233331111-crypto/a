@@ -422,10 +422,14 @@ class VoiceSpeaker(
             }
         )
         when (companionLevel) {
-            CompanionLevel.FRIENDLY -> append(", cheerful and warm friendly tone")
-            CompanionLevel.ROMANTIC -> append(", soft, smiling, sweet and affectionate")
-            CompanionLevel.INTENSE_18_PLUS -> append(", deeply warm, close, breathy and passionate")
-            CompanionLevel.CUSTOM -> append(", warm and naturally expressive")
+            CompanionLevel.FRIENDLY ->
+                append(", cheerful real young woman taking natural soft breaths between thoughts, lively warm friendly tone")
+            CompanionLevel.ROMANTIC ->
+                append(", deeply warm real girlfriend breathing softly between phrases, smiling shy tone, tender sighs, and noticeably quicker warm breaths in extra romantic moments")
+            CompanionLevel.INTENSE_18_PLUS ->
+                append(", intensely warm close-mic passionate feminine voice with audible soft inhales, frequent heavy warm breaths, tender sighs, and deep intimate feeling")
+            CompanionLevel.CUSTOM ->
+                append(", deeply bold, unrestrained, close-mic real human woman taking audible soft inhales, expressive sighs, and frequent heavy warm breaths in intensely emotional moments")
         }
     }
 

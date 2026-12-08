@@ -4,16 +4,13 @@ import com.example.model.AssistantPersona
 import com.example.model.CompanionLevel
 import com.example.model.SubAgentRole
 import com.example.model.UserGender
-import com.example.model.VoiceEmotionPreset
 import com.example.model.VoiceEngineMode
-import com.example.model.VoiceGenderTag
 
 fun banglaMayaStrings(): MayaStrings = BanglaMayaStrings
 
 private object BanglaMayaStrings : MayaStrings {
     override val navHome = "হোম"
     override val navScan = "স্ক্যান"
-    override val navVoiceStudio = "ভয়েস"
     override val navMemories = "স্মৃতি"
     override val navChat = "চ্যাট"
     override val navVoiceSpeakWith: (String) -> String = { name -> "$name-এর সাথে কথা বলুন" }
@@ -580,95 +577,4 @@ private object BanglaMayaStrings : MayaStrings {
     override val usePinBtn = "পিন ব্যবহার করুন"
     override val liveCallMicRequiredMsg = "লাইভ কলের জন্য মাইক্রোফোন অনুমতি প্রয়োজন।"
     override val setupRequiredKeyMsg = "অনুগ্রহ করে প্রথমে আপনার Gemini API Key যোগ করুন।"
-
-    override val voiceStudioTitle = "ভয়েস স্টুডিও"
-    override val voiceStudioSubtitle = "ছেলে ও মেয়ের বাস্তবসম্মত কণ্ঠ, যৌথ সংলাপ এবং নিজস্ব ভয়েস ক্লোন — সম্পূর্ণ Gemini দিয়ে।"
-    override val voiceStudioTabSingle = "একক কণ্ঠ"
-    override val voiceStudioTabDialogue = "ছেলে + মেয়ে"
-    override val voiceStudioTabClone = "ভয়েস ক্লোন"
-    override val voiceStudioGenderAll = "সব কণ্ঠ"
-    override val voiceStudioGenderGirl = "মেয়ের কণ্ঠ"
-    override val voiceStudioGenderBoy = "ছেলের কণ্ঠ"
-    override val voiceStudioMyVoicesHeader = "আমার ক্লোন ও কাস্টম কণ্ঠ"
-    override val voiceStudioPrebuiltHeader = "বাস্তবসম্মত মানব কণ্ঠ"
-    override val voiceStudioEmotionLabel = "কণ্ঠের ভাব ও ধরন"
-    override val voiceStudioEmotionLabelFor: (VoiceEmotionPreset) -> String = { preset ->
-        when (preset) {
-            VoiceEmotionPreset.NATURAL -> "স্বাভাবিক"
-            VoiceEmotionPreset.WARM_HAPPY -> "হাসিখুশি ও আন্তরিক"
-            VoiceEmotionPreset.EMOTIONAL -> "আবেগপূর্ণ"
-            VoiceEmotionPreset.STORYTELLER -> "গল্পকথক"
-            VoiceEmotionPreset.DRAMATIC -> "নাটকীয়"
-            VoiceEmotionPreset.WHISPER -> "নরম ও মৃদু"
-        }
-    }
-    override val voiceStudioSingleTextLabel = "কী বলতে হবে লিখুন"
-    override val voiceStudioSingleTextHint = "এখানে বাংলা, হিন্দি বা ইংরেজিতে যেকোনো লেখা দিন — মানুষ যেভাবে কথা বলে ঠিক তেমন বাস্তব কণ্ঠে অডিও তৈরি হবে।"
-    override val voiceStudioBoyVoiceLabel = "ছেলের কণ্ঠ বেছে নিন"
-    override val voiceStudioGirlVoiceLabel = "মেয়ের কণ্ঠ বেছে নিন"
-    override val voiceStudioSpeakerBoy = "ছেলে"
-    override val voiceStudioSpeakerGirl = "মেয়ে"
-    override val voiceStudioDialogueHint = "প্রতিটি লাইনে ছেলে বা মেয়ে বেছে সংলাপ লিখুন — একবারেই দুইজনের কথোপকথনের সম্পূর্ণ অডিও তৈরি হবে।"
-    override val voiceStudioAddBoyLine = "+ ছেলের লাইন"
-    override val voiceStudioAddGirlLine = "+ মেয়ের লাইন"
-    override val voiceStudioQuickScriptLabel = "পুরো স্ক্রিপ্ট পেস্ট করুন (ঐচ্ছিক)"
-    override val voiceStudioQuickScriptHint = "উদাহরণ:\nছেলে: কেমন আছো আজ?\nমেয়ে: খুব ভালো আছি, তোমার কী খবর?"
-    override val voiceStudioImportScriptBtn = "লাইনে সাজান"
-    override val voiceStudioSwapSpeakersBtn = "বদলান"
-    override val voiceStudioGenerateBtn = "ভয়েস তৈরি করুন"
-    override val voiceStudioGenerating = "মানব কণ্ঠ তৈরি হচ্ছে..."
-    override val voiceStudioReadyTitle = "তৈরি হওয়া ভয়েস প্রস্তুত"
-    override val voiceStudioPlayBtn = "শুনুন"
-    override val voiceStudioStopBtn = "থামান"
-    override val voiceStudioDownloadBtn = "ডাউনলোড (WAV)"
-    override val voiceStudioShareBtn = "শেয়ার"
-    override val voiceStudioCloneTitle = "ভয়েস ক্লোন ও কাস্টম কণ্ঠ"
-    override val voiceStudioCloneSub = "আলাদা কোনো ওয়েবসাইটের Key ছাড়াই সরাসরি Gemini দিয়ে নিজের কণ্ঠ ক্লোন বা নতুন কণ্ঠ ডিজাইন করুন।"
-    override val voiceStudioCloneModeRecord = "কণ্ঠ রেকর্ড / আপলোড"
-    override val voiceStudioCloneModePrompt = "লিখে কণ্ঠ তৈরি"
-    override val voiceStudioVoiceNameLabel = "কণ্ঠের নাম"
-    override val voiceStudioVoiceNameHint = "যেমন: আমার কণ্ঠ, আরিফ, রিয়া"
-    override val voiceStudioClonePromptLabel = "কেমন কণ্ঠ চান লিখুন"
-    override val voiceStudioClonePromptHint = "যেমন: ২৫ বছর বয়সী শান্ত ও মিষ্টি বাংলা কণ্ঠ, গল্প বলার মতো উষ্ণ ভঙ্গি"
-    override val voiceStudioSampleStepTitle = "ধাপ ১: কণ্ঠের নমুনা (১০–২০ সেকেন্ড)"
-    override val voiceStudioConsentStepTitle = "ধাপ ২: সম্মতি অডিও রেকর্ড"
-    override val voiceStudioConsentReadAloud = "পরিষ্কারভাবে পড়ে রেকর্ড করুন: \"আমি আমার নিজের কণ্ঠ ক্লোন করার অনুমতি দিচ্ছি।\""
-    override val voiceStudioRecordBtn = "রেকর্ড করুন"
-    override val voiceStudioStopRecordBtn = "রেকর্ড থামান"
-    override val voiceStudioRecordingSec: (Int) -> String = { sec -> "রেকর্ডিং চলছে... ${sec}সে." }
-    override val voiceStudioUploadAudioBtn = "ফাইল আপলোড"
-    override val voiceStudioSampleReady: (String) -> String = { label -> "যুক্ত হয়েছে: $label" }
-    override val voiceStudioCreateCloneBtn = "ভয়েস ক্লোন তৈরি করুন"
-    override val voiceStudioCreateDesignBtn = "কাস্টম কণ্ঠ তৈরি করুন"
-    override val voiceStudioCreatingVoice = "Gemini-তে কণ্ঠ তৈরি হচ্ছে..."
-    override val voiceStudioSavedVoicesEmpty = "এখনো কোনো ক্লোন বা কাস্টম কণ্ঠ তৈরি করা হয়নি।"
-    override val voiceStudioDeleteVoiceDesc = "কণ্ঠ মুছুন"
-    override val voiceStudioSavedToDownloads: (String) -> String = { path -> "সংরক্ষিত হয়েছে: $path" }
-    override val voiceStudioVoiceCreatedMsg: (String) -> String = { name -> "\"$name\" কণ্ঠ সফলভাবে যোগ হয়েছে!" }
-    override val voiceStudioMicPermRequired = "ভয়েস রেকর্ড করার জন্য মাইক্রোফোন অনুমতি প্রয়োজন।"
-    override val voiceStudioEmptyTextErr = "অনুগ্রহ করে আগে কিছু লেখা দিন।"
-    override val voiceStudioMissingCloneNameErr = "অনুগ্রহ করে কণ্ঠের একটি নাম দিন।"
-    override val voiceStudioMissingSamplesErr = "ক্লোন করার জন্য নমুনা অডিও এবং সম্মতি অডিও দুটিই দিন।"
-    override val voiceStudioMissingPromptErr = "কণ্ঠের ধরন সম্পর্কে সংক্ষিপ্ত বিবরণ লিখুন।"
-    override val voiceStudioStyleLabel: (String) -> String = { voiceId ->
-        when (voiceId.lowercase()) {
-            "aoede" -> "উষ্ণ ও স্বাভাবিক"
-            "leda" -> "তারুণ্যময় ও কোমল"
-            "zephyr" -> "উজ্জ্বল ও স্পষ্ট"
-            "kore" -> "দমদার ও আবেগপূর্ণ"
-            "despina" -> "শান্ত ও স্নিগ্ধ"
-            "sulafat" -> "আন্তরিক ও বন্ধুভাবাপন্ন"
-            "autonoe" -> "সজীব ও প্রাণবন্ত"
-            "charon" -> "গভীর ও স্পষ্ট"
-            "puck" -> "প্রাণচঞ্চল ও হাসিখুশি"
-            "fenrir" -> "দৃঢ় ও নাটকীয়"
-            "orus" -> "গম্ভীর ও দৃঢ়"
-            "gacrux" -> "পরিণত ও শান্ত"
-            "vindemiatrix" -> "নরম গল্পকথক"
-            else -> voiceId
-        }
-    }
-    override val voiceStudioGenderBadge: (VoiceGenderTag) -> String = { gender ->
-        if (gender == VoiceGenderTag.MALE) "ছেলে" else "মেয়ে"
-    }
 }

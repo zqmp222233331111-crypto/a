@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.PlaybackParams
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.util.Base64
@@ -67,11 +68,13 @@ class GeminiLiveWebSocketClient(
     private var retriedFallback = false
     private var currentSettings = UserSettings()
     private var currentInstruction = ""
+    private var wsFilterState = VoiceAudioFilter.StreamingFilterState(OUTPUT_SAMPLE_RATE)
 
     fun start(settings: UserSettings, systemInstruction: String) {
         stop()
         currentSettings = settings
         currentInstruction = systemInstruction
+        wsFilterState = VoiceAudioFilter.StreamingFilterState(OUTPUT_SAMPLE_RATE)
         retriedWithoutLangCode = false
         retriedFallback = false
         active.set(true)
@@ -137,6 +140,7 @@ class GeminiLiveWebSocketClient(
         playbackJob?.cancel()
         playbackJob = null
         audioQueue.clear()
+        wsFilterState = VoiceAudioFilter.StreamingFilterState(OUTPUT_SAMPLE_RATE)
 
         runCatching { webSocket?.close(1000, "Call ended") }
         webSocket = null
@@ -285,6 +289,7 @@ class GeminiLiveWebSocketClient(
                     serverTurnDone.set(true)
                     onModelSpeakingChanged(false)
                     audioQueue.clear()
+                    wsFilterState = VoiceAudioFilter.StreamingFilterState(OUTPUT_SAMPLE_RATE)
                     runCatching {
                         audioTrack?.pause()
                         audioTrack?.flush()
@@ -294,16 +299,22 @@ class GeminiLiveWebSocketClient(
                 val modelTurn = serverContent.optJSONObject("modelTurn")
                 val parts = modelTurn?.optJSONArray("parts")
                 if (parts != null) {
+                    val activeVoice = VoiceCatalog.byId(currentSettings.selectedVoiceId)
                     for (i in 0 until parts.length()) {
                         val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
                         val mime = inline.optString("mimeType")
                         val b64 = inline.optString("data")
                         if (mime.startsWith("audio/") && b64.isNotBlank()) {
-                            val pcm = Base64.decode(b64, Base64.DEFAULT)
-                            if (pcm.isNotEmpty()) {
+                            val rawPcm = Base64.decode(b64, Base64.DEFAULT)
+                            if (rawPcm.isNotEmpty()) {
+                                val filteredPcm = VoiceAudioFilter.processPcm24kStreaming(
+                                    pcm16Le = rawPcm,
+                                    profile = activeVoice,
+                                    state = wsFilterState
+                                )
                                 serverTurnDone.set(false)
                                 onModelSpeakingChanged(true)
-                                audioQueue.offer(pcm)
+                                audioQueue.offer(filteredPcm)
                             }
                         }
                     }
@@ -397,6 +408,11 @@ class GeminiLiveWebSocketClient(
 
             audioTrack = track
             track.play()
+            val activeVoice = VoiceCatalog.byId(currentSettings.selectedVoiceId)
+            runCatching {
+                track.playbackParams = PlaybackParams()
+                    .setPitch(activeVoice.pitch.coerceIn(0.85f, 1.35f))
+            }
 
             while (isActive && active.get()) {
                 val chunk = runCatching { audioQueue.poll(120, TimeUnit.MILLISECONDS) }.getOrNull()

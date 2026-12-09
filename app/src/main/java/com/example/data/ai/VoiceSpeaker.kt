@@ -2,6 +2,7 @@ package com.example.data.ai
 
 import android.content.Context
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.util.Base64
 import android.util.Log
 import com.example.model.AppLanguage
@@ -171,7 +172,10 @@ class VoiceSpeaker(
                     onFinished()
                     return@launch
                 }
-                playWavBytes(wavBytes, onError, onFinished)
+                val filteredWav = withContext(Dispatchers.IO) {
+                    VoiceAudioFilter.processWav(wavBytes, voiceProfile)
+                }
+                playWavBytes(filteredWav, voiceProfile, onError, onFinished)
             } catch (e: TimeoutCancellationException) {
                 _isSpeaking.value = false
                 Log.e(TTS_TAG, "Gemini TTS timed out", e)
@@ -411,6 +415,8 @@ class VoiceSpeaker(
         persona: AssistantPersona,
         companionLevel: CompanionLevel
     ): String = buildString {
+        append(voiceProfile.vocalCharacterPrompt)
+        append(", ")
         append(voiceProfile.styleLabel)
         append(", ")
         append(
@@ -435,6 +441,7 @@ class VoiceSpeaker(
 
     private suspend fun playWavBytes(
         wavBytes: ByteArray,
+        voiceProfile: VoiceProfile,
         onError: (String) -> Unit,
         onFinished: () -> Unit = {}
     ) {
@@ -463,7 +470,14 @@ class VoiceSpeaker(
                             true
                         }
                         prepare()
-                        start()
+                        runCatching {
+                            playbackParams = PlaybackParams()
+                                .setPitch(voiceProfile.pitch.coerceIn(0.85f, 1.35f))
+                                .setSpeed(voiceProfile.speechRate.coerceIn(0.85f, 1.25f))
+                        }
+                        if (!isPlaying) {
+                            start()
+                        }
                     }
                 } catch (e: Exception) {
                     Log.e(TTS_TAG, "Failed to start MediaPlayer", e)

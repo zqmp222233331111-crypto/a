@@ -224,4 +224,103 @@ class ExampleUnitTest {
             assertTrue(!hiTitle.contains("Friendly") && !hiTitle.contains("Romantic") && !hiTitle.contains("Custom"))
         }
     }
+
+    @Test
+    fun femaleVoicesCatalogHasTwelveDistinctYouthfulProfiles() {
+        val voices = com.example.model.VoiceCatalog.allVoices
+        assertEquals(12, voices.size)
+        assertEquals(12, voices.map { it.id }.toSet().size)
+        assertEquals(12, voices.map { it.geminiVoiceName }.toSet().size)
+        assertEquals(12, voices.map { it.filterPreset }.toSet().size)
+        assertEquals(12, voices.map { it.pitch to it.speechRate }.toSet().size)
+
+        val forbiddenVoices = setOf("Gacrux", "Sulafat", "Charon", "Fenrir", "Puck", "Orus")
+        assertTrue(voices.none { it.geminiVoiceName in forbiddenVoices })
+        assertTrue(voices.any { it.geminiVoiceName == "Achernar" })
+
+        for (v in voices) {
+            assertTrue("Pitch out of youthful range for ${v.id}: ${v.pitch}", v.pitch in 1.04f..1.25f)
+            assertTrue("Speech rate out of range for ${v.id}: ${v.speechRate}", v.speechRate in 0.88f..1.15f)
+            assertTrue(v.vocalCharacterPrompt.isNotBlank())
+        }
+
+        assertEquals("Autonoe", com.example.model.VoiceCatalog.byId("Gacrux").id)
+        assertEquals("Autonoe", com.example.model.VoiceCatalog.byId("Sulafat").id)
+    }
+
+    @Test
+    fun voiceAudioFilterShapesAllTwelvePresetsDistinctlyAndCleanly() {
+        val sampleRate = 24_000
+        val sampleCount = 2_400
+        val pcm = ByteArray(sampleCount * 2)
+        for (i in 0 until sampleCount) {
+            val t = i.toDouble() / sampleRate
+            val wave = (0.45 * kotlin.math.sin(2.0 * Math.PI * 220.0 * t) +
+                0.28 * kotlin.math.sin(2.0 * Math.PI * 1850.0 * t))
+            val s = (wave * 32767.0).toInt().coerceIn(-32768, 32767)
+            pcm[i * 2] = (s and 0xFF).toByte()
+            pcm[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
+        }
+        val wav = java.nio.ByteBuffer.allocate(44 + pcm.size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray(Charsets.US_ASCII))
+            putInt(36 + pcm.size)
+            put("WAVE".toByteArray(Charsets.US_ASCII))
+            put("fmt ".toByteArray(Charsets.US_ASCII))
+            putInt(16)
+            putShort(1.toShort())
+            putShort(1.toShort())
+            putInt(sampleRate)
+            putInt(sampleRate * 2)
+            putShort(2.toShort())
+            putShort(16.toShort())
+            put("data".toByteArray(Charsets.US_ASCII))
+            putInt(pcm.size)
+            put(pcm)
+        }.array()
+
+        val hashes = mutableSetOf<Int>()
+        for (voice in com.example.model.VoiceCatalog.allVoices) {
+            val processed = com.example.data.ai.VoiceAudioFilter.processWav(wav, voice)
+            assertEquals(wav.size, processed.size)
+            assertEquals('R'.code.toByte(), processed[0])
+            assertEquals('F'.code.toByte(), processed[3])
+            val pcmSlice = processed.copyOfRange(44, processed.size)
+            assertTrue("Filtered PCM must remain non-silent for ${voice.id}", pcmSlice.any { it != 0.toByte() })
+            hashes.add(pcmSlice.contentHashCode())
+
+            val streamState = com.example.data.ai.VoiceAudioFilter.StreamingFilterState(sampleRate)
+            val chunk1 = com.example.data.ai.VoiceAudioFilter.processPcm24kStreaming(pcm.copyOfRange(0, pcm.size / 2), voice, streamState)
+            val chunk2 = com.example.data.ai.VoiceAudioFilter.processPcm24kStreaming(pcm.copyOfRange(pcm.size / 2, pcm.size), voice, streamState)
+            assertEquals(pcm.size, chunk1.size + chunk2.size)
+            assertTrue(chunk1.any { it != 0.toByte() } && chunk2.any { it != 0.toByte() })
+        }
+        assertEquals("Every voice preset must yield distinct acoustic output", 12, hashes.size)
+    }
+
+    @Test
+    fun voiceStyleLabelsAndFilterBadgesAreLocalizedAcrossAllLanguages() {
+        val asciiLetters = Regex("[a-zA-Z]")
+        for (lang in AppLanguage.entries) {
+            val s = mayaStringsFor(lang)
+            val styles = com.example.model.VoiceCatalog.allVoices.map { v ->
+                val label = s.voiceStyleLabel(v.id)
+                assertTrue("Label blank for ${v.id} ($lang)", label.isNotBlank())
+                assertNotEquals("Label fell back to raw ID for ${v.id} ($lang)", v.id, label)
+                if (lang != AppLanguage.ENGLISH) {
+                    assertTrue("Non-native ASCII found in style label '$label' ($lang)", !asciiLetters.containsMatchIn(label))
+                }
+                label
+            }
+            val badges = com.example.model.VoiceCatalog.allVoices.map { v ->
+                val badge = s.voiceFilterBadge(v.id)
+                assertTrue("Badge blank for ${v.id} ($lang)", badge.isNotBlank())
+                if (lang != AppLanguage.ENGLISH) {
+                    assertTrue("Non-native ASCII found in filter badge '$badge' ($lang)", !asciiLetters.containsMatchIn(badge))
+                }
+                badge
+            }
+            assertEquals(12, styles.toSet().size)
+            assertEquals(12, badges.toSet().size)
+        }
+    }
 }

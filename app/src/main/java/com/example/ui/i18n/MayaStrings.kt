@@ -444,6 +444,7 @@ interface MayaStrings {
     val subAgentTitle: (SubAgentRole) -> String
     val subAgentSubtitle: (SubAgentRole) -> String
     val voiceStyleLabel: (String) -> String
+    val voiceFilterBadge: (String) -> String
     val weatherConditionLabel: (String) -> String
 
     // ViewModel & Overlay status texts

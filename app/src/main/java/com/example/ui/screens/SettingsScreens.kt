@@ -718,6 +718,7 @@ fun VoiceEngineScreen(
             voicesForTab.forEach { voice ->
                 val isSelected = settings.selectedVoiceId.equals(voice.id, ignoreCase = true)
                 val localizedStyle = strings.voiceStyleLabel(voice.id)
+                val filterBadge = strings.voiceFilterBadge(voice.id)
                 FrostedCard(
                     cornerRadius = 18.dp,
                     borderColor = if (isSelected) MaterialTheme.colorScheme.primary else LocalMayaColors.current.cardBorder,
@@ -730,12 +731,20 @@ fun VoiceEngineScreen(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(localizedStyle, style = MaterialTheme.typography.titleMedium)
                             Text(
                                 text = "${voice.geminiVoiceName} • ${voice.personaTab.displayName}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = filterBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
                         IconButton(

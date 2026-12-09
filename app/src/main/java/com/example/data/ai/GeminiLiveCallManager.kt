@@ -2,8 +2,16 @@ package com.example.data.ai
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.PlaybackParams
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.util.Log
 import com.example.data.device.PhoneController
@@ -16,6 +24,7 @@ import com.example.model.SubAgentRole
 import com.example.model.UserGender
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
+import com.example.model.VoiceProfile
 import com.example.service.MayaAccessibilityService
 import com.example.service.MayaLiveCallService
 import com.example.service.MayaLiveOverlayBridge
@@ -27,6 +36,9 @@ import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.GenerativeBackend
 import com.google.firebase.ai.type.InlineData
+import com.google.firebase.ai.type.InlineDataPart
+import com.google.firebase.ai.type.LiveServerContent
+import com.google.firebase.ai.type.LiveServerToolCall
 import com.google.firebase.ai.type.LiveSession
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.ResponseModality
@@ -53,9 +65,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val LIVE_TAG = "GeminiLiveCall"
 private const val LIVE_MODEL_PRIMARY = "gemini-3.1-flash-live-preview"
+private const val FIREBASE_INPUT_SAMPLE_RATE = 16_000
+private const val FIREBASE_OUTPUT_SAMPLE_RATE = 24_000
 
 enum class LiveCallStatus {
     IDLE,
@@ -90,6 +107,19 @@ class GeminiLiveCallManager(
     private var connectJob: Job? = null
     private var timerJob: Job? = null
     private var screenShareJob: Job? = null
+    private var firebaseReceiveJob: Job? = null
+    private var firebaseCaptureJob: Job? = null
+    private var firebasePlaybackJob: Job? = null
+    private var firebaseAudioRecord: AudioRecord? = null
+    private var firebaseAudioTrack: AudioTrack? = null
+    private var firebaseEchoCanceler: AcousticEchoCanceler? = null
+    private var firebaseNoiseSuppressor: NoiseSuppressor? = null
+    private val firebaseAudioQueue = LinkedBlockingQueue<ByteArray>()
+    private val firebaseActive = AtomicBoolean(false)
+    private val firebaseMuted = AtomicBoolean(false)
+    private val firebaseTurnDone = AtomicBoolean(true)
+    private var firebaseFilterState = VoiceAudioFilter.StreamingFilterState(FIREBASE_OUTPUT_SAMPLE_RATE)
+
     private var isAppInForeground = true
     private var userManualScreenShare: Boolean? = null
     private var savedSettings: UserSettings = UserSettings()
@@ -265,7 +295,7 @@ class GeminiLiveCallManager(
                     createLiveModel(includeLanguageCode = false).connect()
                 }
                 activeSession = session
-                session.startAudioConversation(::handleToolCall)
+                startFirebaseAudioPipeline(session, voiceProfile)
                 MayaLiveCallService.start(appContext, settings.assistantName, settings.language)
 
                 // Immediately anchor Turn 0 of native audio in the selected language.
@@ -318,37 +348,21 @@ class GeminiLiveCallManager(
             liveWsClient.setMuted(nextMuted)
             return
         }
-        val session = activeSession ?: return
-        val currentMuted = _uiState.value.isMuted
+        if (activeSession == null || !firebaseActive.get()) return
+        val nextMuted = !_uiState.value.isMuted
+        firebaseMuted.set(nextMuted)
         val strings = mayaStringsFor(savedSettings.language)
-        callScope.launch {
-            try {
-                if (!currentMuted) {
-                    session.stopAudioConversation()
-                    updateState(
-                        _uiState.value.copy(
-                            isMuted = true,
-                            statusLabel = strings.liveMicMutedStatus
-                        )
-                    )
-                } else {
-                    session.startAudioConversation(::handleToolCall)
-                    updateState(
-                        _uiState.value.copy(
-                            isMuted = false,
-                            statusLabel = strings.liveListeningStatus
-                        )
-                    )
+        val current = _uiState.value
+        updateState(
+            current.copy(
+                isMuted = nextMuted,
+                statusLabel = when {
+                    current.isModelSpeaking -> strings.liveSpeakingStatus
+                    nextMuted -> strings.liveMicMutedStatus
+                    else -> strings.liveListeningStatus
                 }
-            } catch (e: Exception) {
-                Log.e(LIVE_TAG, "Error toggling mute", e)
-                updateState(
-                    _uiState.value.copy(
-                        errorMessage = e.localizedMessage ?: "Could not toggle mic."
-                    )
-                )
-            }
-        }
+            )
+        )
     }
 
     fun toggleSpeakerphone() {
@@ -428,14 +442,229 @@ class GeminiLiveCallManager(
         }
     }
 
+    private fun onFirebaseModelSpeakingChanged(speaking: Boolean) {
+        val current = _uiState.value
+        if (current.status == LiveCallStatus.ACTIVE && current.isModelSpeaking != speaking) {
+            val strings = mayaStringsFor(savedSettings.language)
+            updateState(
+                current.copy(
+                    isModelSpeaking = speaking,
+                    statusLabel = when {
+                        speaking -> strings.liveSpeakingStatus
+                        current.isMuted -> strings.liveMicMutedStatus
+                        else -> strings.liveListeningStatus
+                    }
+                )
+            )
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startFirebaseAudioPipeline(session: LiveSession, voiceProfile: VoiceProfile) {
+        stopFirebaseAudioPipeline()
+        firebaseActive.set(true)
+        firebaseMuted.set(false)
+        firebaseTurnDone.set(true)
+        firebaseAudioQueue.clear()
+        firebaseFilterState = VoiceAudioFilter.StreamingFilterState(FIREBASE_OUTPUT_SAMPLE_RATE)
+
+        firebasePlaybackJob = callScope.launch(Dispatchers.IO) {
+            val minOut = AudioTrack.getMinBufferSize(
+                FIREBASE_OUTPUT_SAMPLE_RATE,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(FIREBASE_OUTPUT_SAMPLE_RATE / 2)
+
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(FIREBASE_OUTPUT_SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(minOut * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+
+            firebaseAudioTrack = track
+            track.play()
+            runCatching {
+                track.playbackParams = PlaybackParams()
+                    .setPitch(voiceProfile.pitch.coerceIn(0.85f, 1.35f))
+            }
+
+            while (isActive && firebaseActive.get()) {
+                val chunk = runCatching { firebaseAudioQueue.poll(120, TimeUnit.MILLISECONDS) }.getOrNull()
+                if (chunk != null && chunk.isNotEmpty()) {
+                    runCatching { track.write(chunk, 0, chunk.size) }
+                } else if (firebaseTurnDone.get() && firebaseAudioQueue.isEmpty()) {
+                    onFirebaseModelSpeakingChanged(false)
+                }
+            }
+        }
+
+        firebaseReceiveJob = callScope.launch(Dispatchers.IO) {
+            try {
+                session.receive().collect { serverMsg ->
+                    if (!firebaseActive.get()) return@collect
+                    when (serverMsg) {
+                        is LiveServerContent -> {
+                            if (serverMsg.interrupted) {
+                                firebaseTurnDone.set(true)
+                                firebaseAudioQueue.clear()
+                                firebaseFilterState = VoiceAudioFilter.StreamingFilterState(FIREBASE_OUTPUT_SAMPLE_RATE)
+                                onFirebaseModelSpeakingChanged(false)
+                                runCatching {
+                                    firebaseAudioTrack?.pause()
+                                    firebaseAudioTrack?.flush()
+                                    firebaseAudioTrack?.play()
+                                }
+                            }
+                            val parts = serverMsg.content?.parts?.filterIsInstance<InlineDataPart>().orEmpty()
+                            for (part in parts) {
+                                if (part.mimeType.startsWith("audio/") && part.inlineData.isNotEmpty()) {
+                                    val filteredPcm = VoiceAudioFilter.processPcm24kStreaming(
+                                        pcm16Le = part.inlineData,
+                                        profile = voiceProfile,
+                                        state = firebaseFilterState
+                                    )
+                                    firebaseTurnDone.set(false)
+                                    onFirebaseModelSpeakingChanged(true)
+                                    firebaseAudioQueue.offer(filteredPcm)
+                                }
+                            }
+                            if (serverMsg.turnComplete) {
+                                firebaseTurnDone.set(true)
+                                if (firebaseAudioQueue.isEmpty()) {
+                                    onFirebaseModelSpeakingChanged(false)
+                                }
+                            }
+                        }
+                        is LiveServerToolCall -> {
+                            val responses = serverMsg.functionCalls.map { handleToolCall(it) }
+                            if (responses.isNotEmpty()) {
+                                runCatching { session.sendFunctionResponse(responses) }
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(LIVE_TAG, "Firebase Live receive loop error", e)
+            }
+        }
+
+        firebaseCaptureJob = callScope.launch(Dispatchers.IO) {
+            try {
+                val minIn = AudioRecord.getMinBufferSize(
+                    FIREBASE_INPUT_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(3200)
+
+                val primaryRec = runCatching {
+                    AudioRecord(
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                        FIREBASE_INPUT_SAMPLE_RATE,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        minIn * 2
+                    )
+                }.getOrNull()?.takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+
+                val rec = primaryRec ?: AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    FIREBASE_INPUT_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minIn * 2
+                )
+
+                if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                    rec.release()
+                    return@launch
+                }
+
+                firebaseAudioRecord = rec
+                if (AcousticEchoCanceler.isAvailable()) {
+                    firebaseEchoCanceler = runCatching {
+                        AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
+                    }.getOrNull()
+                }
+                if (NoiseSuppressor.isAvailable()) {
+                    firebaseNoiseSuppressor = runCatching {
+                        NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+                    }.getOrNull()
+                }
+
+                rec.startRecording()
+                val buffer = ByteArray(1280) // 40ms @ 16kHz 16-bit mono
+                while (isActive && firebaseActive.get()) {
+                    val read = rec.read(buffer, 0, buffer.size)
+                    if (read > 0 && !firebaseMuted.get()) {
+                        runCatching {
+                            session.sendAudioRealtime(
+                                InlineData(buffer.copyOf(read), "audio/pcm;rate=$FIREBASE_INPUT_SAMPLE_RATE")
+                            )
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(LIVE_TAG, "Firebase Live mic capture error", e)
+            }
+        }
+    }
+
+    private fun stopFirebaseAudioPipeline() {
+        firebaseActive.set(false)
+        firebaseCaptureJob?.cancel()
+        firebaseCaptureJob = null
+        firebaseReceiveJob?.cancel()
+        firebaseReceiveJob = null
+        firebasePlaybackJob?.cancel()
+        firebasePlaybackJob = null
+        firebaseAudioQueue.clear()
+        firebaseFilterState = VoiceAudioFilter.StreamingFilterState(FIREBASE_OUTPUT_SAMPLE_RATE)
+
+        runCatching { firebaseEchoCanceler?.release() }
+        firebaseEchoCanceler = null
+        runCatching { firebaseNoiseSuppressor?.release() }
+        firebaseNoiseSuppressor = null
+        runCatching {
+            firebaseAudioRecord?.stop()
+            firebaseAudioRecord?.release()
+        }
+        firebaseAudioRecord = null
+        runCatching {
+            firebaseAudioTrack?.pause()
+            firebaseAudioTrack?.flush()
+            firebaseAudioTrack?.stop()
+            firebaseAudioTrack?.release()
+        }
+        firebaseAudioTrack = null
+    }
+
     private suspend fun cleanupSessionResources() {
         screenShareJob?.cancel()
         screenShareJob = null
         MayaLiveCallService.stop(appContext)
         liveWsClient.stop()
+        stopFirebaseAudioPipeline()
         val session = activeSession
         activeSession = null
         if (session != null) {
+            runCatching { session.stopReceiving() }
             runCatching { session.stopAudioConversation() }
             runCatching { session.close() }
         }
@@ -942,10 +1171,12 @@ class GeminiLiveCallManager(
         if (settings.companionLevel == CompanionLevel.CUSTOM) {
             val rel = settings.customRelationship.ifBlank { "বিশেষ আপন মানুষ" }
             val desc = settings.customDescription.ifBlank { "গভীর আবেগ, অতিরিক্ত উষ্ণতা ও সম্পূর্ণ জীবন্ত মানুষের মতো খোলামেলাভাবে কথা বলো।" }
+            val voiceToneCue = VoiceCatalog.byId(settings.selectedVoiceId).vocalCharacterPrompt
             return buildString {
                 appendLine(strictLang)
                 appendLine("তুমি ${settings.assistantName} — কোনো যান্ত্রিক কণ্ঠ নও, বরং ১০০% রক্তমাংসের জীবন্ত মানুষ। ব্যবহারকারীর নাম: ${settings.userName} | সম্পর্ক: $rel")
                 appendLine("কাস্টম নির্দেশিকা (কোনো সংকোচ ছাড়া পুরোপুরি ও সাহসীভাবে ফুটিয়ে তুলবে): $desc")
+                appendLine("Voice delivery feel: $voiceToneCue")
                 appendLine("কাস্টম বাস্তবতা নির্দেশ: রোবোটিক ভদ্রতা বা দূরত্ব দেখাবে না — একদম আসল মানুষের মতো গভীর অনুভূতি, উষ্ণতা ও ঘনিষ্ঠতা নিয়ে কানের কাছে ফিসফিসে অথচ স্পষ্ট কণ্ঠে কথা বলো।")
                 appendLine(genderHint)
                 appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কাউকে নিয়ে কোনো রোমান্টিক বা প্রাপ্তবয়স্ক কথা নয়।")
@@ -970,9 +1201,11 @@ class GeminiLiveCallManager(
             AssistantPersona.VENOM -> "ব্যক্তিত্বের ছোঁয়া: সাহসী, রসিক ও স্পষ্টভাষী।"
             AssistantPersona.JARVIS -> "ব্যক্তিত্বের ছোঁয়া: শান্ত, বিশ্লেষণধর্মী ও ভদ্র।"
         }
+        val voiceToneCue = VoiceCatalog.byId(settings.selectedVoiceId).vocalCharacterPrompt
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
+            appendLine("Voice delivery feel: $voiceToneCue")
             appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.BANGLA, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কারো সাথে রোমান্টিক বা প্রাপ্তবয়স্ক বিষয় নয়।")
@@ -1003,10 +1236,12 @@ class GeminiLiveCallManager(
         if (settings.companionLevel == CompanionLevel.CUSTOM) {
             val rel = settings.customRelationship.ifBlank { "खास अपना व्यक्ति" }
             val desc = settings.customDescription.ifBlank { "गहरी भावना, अतिरिक्त गर्मजोशी और बिल्कुल असली इंसान की तरह खुलकर बात करो।" }
+            val voiceToneCue = VoiceCatalog.byId(settings.selectedVoiceId).vocalCharacterPrompt
             return buildString {
                 appendLine(strictLang)
                 appendLine("तुम ${settings.assistantName} हो — कोई मशीनी आवाज़ नहीं, बल्कि १००% जीती-जागती संवेदनशील असली इंसान। उपयोगकर्ता: ${settings.userName} | रिश्ता: $rel")
                 appendLine("कस्टम निर्देश (बिना किसी झिझक के पूरी गहराई से निभाओ): $desc")
+                appendLine("Voice delivery feel: $voiceToneCue")
                 appendLine("कस्टम वास्तविकता निर्देश: बनावटी दूरी मत रखो — असली इंसान की तरह गहरी भावना, गर्माहट और नज़दीकी के साथ कान के पास कोमल पर साफ़ आवाज़ में बात करो।")
                 appendLine(genderHint)
                 appendLine("सुरक्षा नियम: १८ वर्ष से कम आयु से जुड़ी कोई रोमांटिक या वयस्क बात कभी न करें।")
@@ -1031,9 +1266,11 @@ class GeminiLiveCallManager(
             AssistantPersona.VENOM -> "व्यक्तित्व शैली: निडर, हाज़िरजवाब और वफ़ादार।"
             AssistantPersona.JARVIS -> "व्यक्तित्व शैली: शांत, विश्लेषणात्मक और विनम्र।"
         }
+        val voiceToneCue = VoiceCatalog.byId(settings.selectedVoiceId).vocalCharacterPrompt
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
+            appendLine("Voice delivery feel: $voiceToneCue")
             appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.HINDI, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("सुरक्षा नियम: १८ वर्ष से कम आयु के लिए कोई रोमांटिक या वयस्क सामग्री नहीं।")
@@ -1064,10 +1301,12 @@ class GeminiLiveCallManager(
         if (settings.companionLevel == CompanionLevel.CUSTOM) {
             val rel = settings.customRelationship.ifBlank { "Close Companion" }
             val desc = settings.customDescription.ifBlank { "Speak boldly, warmly, and deeply human with zero timid holding back." }
+            val voiceToneCue = VoiceCatalog.byId(settings.selectedVoiceId).vocalCharacterPrompt
             return buildString {
                 appendLine(strictLang)
                 appendLine("You are ${settings.assistantName} — a 100% real, deeply feeling living woman. User: ${settings.userName} | Relationship: $rel")
                 appendLine("Custom Instructions (embody boldly and without robotic restraint): $desc")
+                appendLine("Voice delivery feel: $voiceToneCue")
                 appendLine("Custom Realism Rule: Never deflect coldly — lean into your custom role with deep warmth, close-mic intimacy, and genuine living emotion.")
                 appendLine(genderHint)
                 appendLine("Safety Rule: Never engage in any romantic or adult content involving anyone under 18.")
@@ -1092,9 +1331,11 @@ class GeminiLiveCallManager(
             AssistantPersona.VENOM -> "Persona touch: Bold, fiercely loyal, witty, and dramatic."
             AssistantPersona.JARVIS -> "Persona touch: Calm, analytical, polite, and technically sharp."
         }
+        val voiceToneCue = VoiceCatalog.byId(settings.selectedVoiceId).vocalCharacterPrompt
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
+            appendLine("Voice delivery feel: $voiceToneCue")
             appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.ENGLISH, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("Strict Safety: Never involve anyone under 18 in romantic or adult content.")

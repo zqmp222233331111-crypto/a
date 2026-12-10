@@ -6,7 +6,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
-import android.media.PlaybackParams
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.util.Base64
@@ -408,11 +407,6 @@ class GeminiLiveWebSocketClient(
 
             audioTrack = track
             track.play()
-            val activeVoice = VoiceCatalog.byId(currentSettings.selectedVoiceId)
-            runCatching {
-                track.playbackParams = PlaybackParams()
-                    .setPitch(activeVoice.pitch.coerceIn(0.85f, 1.35f))
-            }
 
             while (isActive && active.get()) {
                 val chunk = runCatching { audioQueue.poll(120, TimeUnit.MILLISECONDS) }.getOrNull()

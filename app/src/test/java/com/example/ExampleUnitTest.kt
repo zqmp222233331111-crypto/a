@@ -232,15 +232,14 @@ class ExampleUnitTest {
         assertEquals(12, voices.map { it.id }.toSet().size)
         assertEquals(12, voices.map { it.geminiVoiceName }.toSet().size)
         assertEquals(12, voices.map { it.filterPreset }.toSet().size)
-        assertEquals(12, voices.map { it.pitch to it.speechRate }.toSet().size)
 
         val forbiddenVoices = setOf("Gacrux", "Sulafat", "Charon", "Fenrir", "Puck", "Orus")
         assertTrue(voices.none { it.geminiVoiceName in forbiddenVoices })
         assertTrue(voices.any { it.geminiVoiceName == "Achernar" })
 
         for (v in voices) {
-            assertTrue("Pitch out of youthful range for ${v.id}: ${v.pitch}", v.pitch in 1.04f..1.25f)
-            assertTrue("Speech rate out of range for ${v.id}: ${v.speechRate}", v.speechRate in 0.88f..1.15f)
+            assertEquals("Hardware pitch must stay 1.0f for clean lossless audio on ${v.id}", 1.0f, v.pitch, 0.001f)
+            assertEquals("Hardware rate must stay 1.0f for clean lossless audio on ${v.id}", 1.0f, v.speechRate, 0.001f)
             assertTrue(v.vocalCharacterPrompt.isNotBlank())
         }
 
@@ -286,6 +285,18 @@ class ExampleUnitTest {
             assertEquals('F'.code.toByte(), processed[3])
             val pcmSlice = processed.copyOfRange(44, processed.size)
             assertTrue("Filtered PCM must remain non-silent for ${voice.id}", pcmSlice.any { it != 0.toByte() })
+
+            // Ensure zero hard clipping (no sample hits full rail ±32767)
+            val bb = java.nio.ByteBuffer.wrap(pcmSlice).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            var hitClipRail = false
+            while (bb.hasRemaining()) {
+                val sample = bb.short.toInt()
+                if (sample >= 32766 || sample <= -32767) {
+                    hitClipRail = true
+                    break
+                }
+            }
+            assertTrue("Audio filter clipped for ${voice.id}", !hitClipRail)
             hashes.add(pcmSlice.contentHashCode())
 
             val streamState = com.example.data.ai.VoiceAudioFilter.StreamingFilterState(sampleRate)

@@ -9,7 +9,6 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
-import android.media.PlaybackParams
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
@@ -495,10 +494,6 @@ class GeminiLiveCallManager(
 
             firebaseAudioTrack = track
             track.play()
-            runCatching {
-                track.playbackParams = PlaybackParams()
-                    .setPitch(voiceProfile.pitch.coerceIn(0.85f, 1.35f))
-            }
 
             while (isActive && firebaseActive.get()) {
                 val chunk = runCatching { firebaseAudioQueue.poll(120, TimeUnit.MILLISECONDS) }.getOrNull()

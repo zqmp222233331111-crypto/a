@@ -470,10 +470,12 @@ class VoiceSpeaker(
                             true
                         }
                         prepare()
-                        runCatching {
-                            playbackParams = PlaybackParams()
-                                .setPitch(voiceProfile.pitch.coerceIn(0.85f, 1.35f))
-                                .setSpeed(voiceProfile.speechRate.coerceIn(0.85f, 1.25f))
+                        if (voiceProfile.pitch != 1.0f || voiceProfile.speechRate != 1.0f) {
+                            runCatching {
+                                playbackParams = PlaybackParams()
+                                    .setPitch(voiceProfile.pitch.coerceIn(0.95f, 1.06f))
+                                    .setSpeed(voiceProfile.speechRate.coerceIn(0.95f, 1.05f))
+                            }
                         }
                         if (!isPlaying) {
                             start()

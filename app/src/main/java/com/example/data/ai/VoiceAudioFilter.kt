@@ -4,158 +4,153 @@ import com.example.model.VoiceProfile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
+/**
+ * Pure, zero-distortion linear studio vocal sculpting presets.
+ * Uses smooth 2nd-order Biquad EQ + high-frequency anti-harshness smoothing with
+ * headroom gain compensation—avoiding non-linear waveshaping overdrive or metallic
+ * comb delays so voices stay 100% crisp, clear, and artifact-free.
+ */
 enum class VoiceFilterPreset(
     val lowShelfDb: Float,
     val formantFreqHz: Float,
     val formantGainDb: Float,
     val formantQ: Float,
     val highAirDb: Float,
-    val warmDrive: Float,
-    val bloomMix: Float
+    val deHissCutoffHz: Float
 ) {
-    /** Light, bubbly 18-year-old teen girl — bright youthful formant lift + airy sparkle. */
+    /** Light, bubbly 18-year-old teen girl — lighter chest weight & bright gentle clarity. */
     SWEET_TEEN_SPARKLE(
-        lowShelfDb = -4.5f,
-        formantFreqHz = 2350f,
-        formantGainDb = 4.2f,
-        formantQ = 1.1f,
-        highAirDb = 4.5f,
-        warmDrive = 1.0f,
-        bloomMix = 0.04f
-    ),
-
-    /** Ultra-soft shy whisper beside the ear — pillowy warmth with velvet top roll-off. */
-    VELVET_SOFT_WHISPER(
-        lowShelfDb = 1.5f,
-        formantFreqHz = 1150f,
-        formantGainDb = -2.2f,
-        formantQ = 0.9f,
-        highAirDb = -2.8f,
-        warmDrive = 1.10f,
-        bloomMix = 0.08f
-    ),
-
-    /** Sparkling joyful girl — crisp airy highs and smiling vocal shimmer. */
-    CRYSTAL_JOYFUL_SHINE(
         lowShelfDb = -3.0f,
-        formantFreqHz = 2650f,
-        formantGainDb = 3.5f,
-        formantQ = 1.2f,
-        highAirDb = 5.2f,
-        warmDrive = 1.0f,
-        bloomMix = 0.0f
-    ),
-
-    /** Honey-sweet romantic girl — gentle analog warmth + melodic silky air. */
-    HONEY_MELODIC_WARMTH(
-        lowShelfDb = 3.2f,
-        formantFreqHz = 1600f,
-        formantGainDb = 1.8f,
-        formantQ = 0.9f,
-        highAirDb = 2.2f,
-        warmDrive = 1.18f,
-        bloomMix = 0.07f
-    ),
-
-    /** Bouncy cute animated girl — lighter chest weight and bright energetic formant. */
-    BUBBLY_CUTE_BOUNCE(
-        lowShelfDb = -5.0f,
-        formantFreqHz = 2100f,
-        formantGainDb = 4.8f,
-        formantQ = 1.3f,
-        highAirDb = 3.0f,
-        warmDrive = 1.0f,
-        bloomMix = 0.0f
-    ),
-
-    /** De-boxed silky intimate girl — smooth romantic softness with cozy room bloom. */
-    SILKY_INTIMATE_BLOOM(
-        lowShelfDb = 2.4f,
-        formantFreqHz = 900f,
-        formantGainDb = -3.0f,
-        formantQ = 1.0f,
-        highAirDb = 1.5f,
-        warmDrive = 1.14f,
-        bloomMix = 0.10f
-    ),
-
-    /** Radiant sweet sweetheart — balanced youthful glow and warm airy clarity. */
-    RADIANT_SWEET_GLOW(
-        lowShelfDb = -1.2f,
-        formantFreqHz = 2000f,
-        formantGainDb = 3.0f,
-        formantQ = 1.0f,
-        highAirDb = 3.6f,
-        warmDrive = 1.06f,
-        bloomMix = 0.04f
-    ),
-
-    /** Playful teasing girl — crisp airy sibilance and cute smiling presence. */
-    PLAYFUL_TEASING_SMILE(
-        lowShelfDb = -2.2f,
-        formantFreqHz = 1450f,
-        formantGainDb = -2.0f,
-        formantQ = 1.1f,
-        highAirDb = 4.8f,
-        warmDrive = 1.08f,
-        bloomMix = 0.02f
-    ),
-
-    /** Pure crystal-clear young voice — focused upper-mid clarity and delicate sweetness. */
-    PURE_CRYSTAL_CLARITY(
-        lowShelfDb = -3.5f,
-        formantFreqHz = 2850f,
-        formantGainDb = 4.0f,
-        formantQ = 1.1f,
-        highAirDb = 2.5f,
-        warmDrive = 1.0f,
-        bloomMix = 0.0f
-    ),
-
-    /** Dreamy late-night moonlight girl — cozy velvet warmth and gentle soft dream bloom. */
-    DREAMY_MOONLIGHT_SILK(
-        lowShelfDb = 3.8f,
-        formantFreqHz = 2400f,
-        formantGainDb = -2.4f,
+        formantFreqHz = 2350f,
+        formantGainDb = 2.2f,
         formantQ = 0.85f,
-        highAirDb = -3.5f,
-        warmDrive = 1.15f,
-        bloomMix = 0.12f
+        highAirDb = 1.8f,
+        deHissCutoffHz = 9600f
     ),
 
-    /** Expressive cute pouty girlfriend — forward lively sparkle with subtle warmth. */
+    /** Ultra-soft shy delicate voice — pillowy smoothness with silky top roll-off. */
+    VELVET_SOFT_WHISPER(
+        lowShelfDb = 0.8f,
+        formantFreqHz = 1200f,
+        formantGainDb = -1.2f,
+        formantQ = 0.80f,
+        highAirDb = -1.8f,
+        deHissCutoffHz = 7800f
+    ),
+
+    /** Sparkling joyful girl — crisp airy brilliance and clean smiling vocal lift. */
+    CRYSTAL_JOYFUL_SHINE(
+        lowShelfDb = -2.2f,
+        formantFreqHz = 2650f,
+        formantGainDb = 2.0f,
+        formantQ = 0.90f,
+        highAirDb = 2.2f,
+        deHissCutoffHz = 10200f
+    ),
+
+    /** Honey-sweet romantic girl — smooth warm lower-mid glow and clear sweetness. */
+    HONEY_MELODIC_WARMTH(
+        lowShelfDb = 1.5f,
+        formantFreqHz = 1650f,
+        formantGainDb = 1.4f,
+        formantQ = 0.80f,
+        highAirDb = 0.8f,
+        deHissCutoffHz = 8800f
+    ),
+
+    /** Bouncy cute animated girl — trims heaviness and focuses lively cute presence. */
+    BUBBLY_CUTE_BOUNCE(
+        lowShelfDb = -3.2f,
+        formantFreqHz = 2100f,
+        formantGainDb = 2.4f,
+        formantQ = 0.95f,
+        highAirDb = 1.4f,
+        deHissCutoffHz = 9400f
+    ),
+
+    /** Silky intimate girl — relaxed midrange with gentle romantic velvet balance. */
+    SILKY_INTIMATE_BLOOM(
+        lowShelfDb = 1.2f,
+        formantFreqHz = 950f,
+        formantGainDb = -1.6f,
+        formantQ = 0.80f,
+        highAirDb = -0.6f,
+        deHissCutoffHz = 8200f
+    ),
+
+    /** Radiant sweetheart — balanced youthful glow with crystal natural articulation. */
+    RADIANT_SWEET_GLOW(
+        lowShelfDb = -1.0f,
+        formantFreqHz = 1950f,
+        formantGainDb = 1.8f,
+        formantQ = 0.85f,
+        highAirDb = 1.6f,
+        deHissCutoffHz = 9500f
+    ),
+
+    /** Playful teasing girl — light airy top sparkle with smooth midrange curve. */
+    PLAYFUL_TEASING_SMILE(
+        lowShelfDb = -1.8f,
+        formantFreqHz = 1450f,
+        formantGainDb = -1.2f,
+        formantQ = 0.85f,
+        highAirDb = 2.0f,
+        deHissCutoffHz = 9800f
+    ),
+
+    /** Pure crystal-clear young voice — ultra-clean focused clarity and innocent diction. */
+    PURE_CRYSTAL_CLARITY(
+        lowShelfDb = -2.4f,
+        formantFreqHz = 2850f,
+        formantGainDb = 2.1f,
+        formantQ = 0.90f,
+        highAirDb = 1.2f,
+        deHissCutoffHz = 10000f
+    ),
+
+    /** Dreamy late-night moonlight girl — calm warm sweetness with gentle sibilance roll-off. */
+    DREAMY_MOONLIGHT_SILK(
+        lowShelfDb = 1.6f,
+        formantFreqHz = 2400f,
+        formantGainDb = -1.5f,
+        formantQ = 0.75f,
+        highAirDb = -2.0f,
+        deHissCutoffHz = 7400f
+    ),
+
+    /** Expressive cute pouty girlfriend — forward lively sparkle with clean balance. */
     CANDID_CUTE_SPARK(
-        lowShelfDb = -2.8f,
+        lowShelfDb = -1.9f,
         formantFreqHz = 1750f,
-        formantGainDb = 3.8f,
-        formantQ = 1.25f,
-        highAirDb = 3.2f,
-        warmDrive = 1.10f,
-        bloomMix = 0.03f
+        formantGainDb = 2.0f,
+        formantQ = 0.90f,
+        highAirDb = 1.5f,
+        deHissCutoffHz = 9300f
     ),
 
-    /** Tender lifted honey-youth tone — trims heavy lows and adds bright breathy sweetness. */
+    /** Tender lifted honey-youth tone — removes chest mud while keeping airy softness. */
     TENDER_BREATHY_YOUTH(
-        lowShelfDb = -5.2f,
+        lowShelfDb = -2.8f,
         formantFreqHz = 2500f,
-        formantGainDb = 4.6f,
-        formantQ = 1.15f,
-        highAirDb = 4.2f,
-        warmDrive = 1.05f,
-        bloomMix = 0.05f
+        formantGainDb = 2.3f,
+        formantQ = 0.88f,
+        highAirDb = 1.9f,
+        deHissCutoffHz = 9700f
     )
 }
 
 object VoiceAudioFilter {
     private const val DEFAULT_SAMPLE_RATE = 24_000
-    private const val LOW_SHELF_FREQ = 230.0
-    private const val HIGH_SHELF_FREQ = 4200.0
+    private const val LOW_SHELF_FREQ = 210.0
+    private const val HIGH_SHELF_FREQ = 5200.0
+    private const val HEADROOM_GAIN = 0.84
 
     class BiquadState {
         var x1 = 0.0
@@ -164,14 +159,18 @@ object VoiceAudioFilter {
         var y2 = 0.0
     }
 
-    class StreamingFilterState(sampleRate: Int = DEFAULT_SAMPLE_RATE) {
+    class ChannelFilterState {
         val lowState = BiquadState()
         val formantState = BiquadState()
         val highState = BiquadState()
-        val delayLen = ((sampleRate * 16) / 1000).coerceAtLeast(128)
-        val delayRing = FloatArray(delayLen)
-        var delayIdx = 0
-        var dampLp = 0f
+        val deHissState = BiquadState()
+    }
+
+    class StreamingFilterState(
+        @Suppress("unused") sampleRate: Int = DEFAULT_SAMPLE_RATE
+    ) {
+        val left = ChannelFilterState()
+        val right = ChannelFilterState()
     }
 
     private data class BiquadCoeffs(
@@ -199,6 +198,14 @@ object VoiceAudioFilter {
             return wavBytes
         }
 
+        val audioFormat = ByteBuffer.wrap(wavBytes, 20, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+        val channels = (ByteBuffer.wrap(wavBytes, 22, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF)
+            .coerceIn(1, 2)
+        val bitsPerSample = ByteBuffer.wrap(wavBytes, 34, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
+        if (audioFormat != 1 || bitsPerSample != 16) {
+            return wavBytes
+        }
+
         val dataOffset = findDataChunkOffset(wavBytes) ?: return wavBytes
         val dataHeaderStart = dataOffset - 8
         val declaredSize = ByteBuffer.wrap(wavBytes, dataHeaderStart + 4, 4)
@@ -218,6 +225,7 @@ object VoiceAudioFilter {
             pcm16Le = pcmCopy,
             preset = profile.filterPreset,
             sampleRate = sampleRate,
+            channels = channels,
             state = StreamingFilterState(sampleRate)
         )
 
@@ -234,6 +242,7 @@ object VoiceAudioFilter {
         pcm16Le = pcm16Le,
         preset = profile.filterPreset,
         sampleRate = DEFAULT_SAMPLE_RATE,
+        channels = 1,
         state = state
     )
 
@@ -241,58 +250,55 @@ object VoiceAudioFilter {
         pcm16Le: ByteArray,
         preset: VoiceFilterPreset,
         sampleRate: Int,
-        state: StreamingFilterState
+        state: StreamingFilterState,
+        channels: Int = 1
     ): ByteArray {
         val sampleCount = pcm16Le.size / 2
         if (sampleCount == 0) return pcm16Le
 
+        val safeChannels = channels.coerceIn(1, 2)
         val lowCoeffs = lowShelfCoeffs(sampleRate, LOW_SHELF_FREQ, 0.707, preset.lowShelfDb.toDouble())
         val formantCoeffs = peakingEqCoeffs(
             sampleRate,
-            preset.formantFreqHz.toDouble().coerceIn(200.0, sampleRate * 0.42),
+            preset.formantFreqHz.toDouble().coerceIn(250.0, sampleRate * 0.42),
             preset.formantQ.toDouble(),
             preset.formantGainDb.toDouble()
         )
         val highCoeffs = highShelfCoeffs(sampleRate, HIGH_SHELF_FREQ, 0.707, preset.highAirDb.toDouble())
+        val deHissCoeffs = lowPassCoeffs(
+            sampleRate,
+            preset.deHissCutoffHz.toDouble().coerceIn(5000.0, sampleRate * 0.46),
+            0.707
+        )
 
         val outBytes = ByteArray(pcm16Le.size)
-        val drive = preset.warmDrive
-        val driveNorm = if (drive > 1.001f) tanh(drive.toDouble()).toFloat() else 1f
-        val bloomMix = preset.bloomMix.coerceIn(0f, 0.18f)
-        val ring = state.delayRing
-        val ringLen = state.delayLen
+        // Preserve odd trailing byte unchanged if a frame ends mid-sample.
+        if (pcm16Le.size and 1 == 1) {
+            outBytes[pcm16Le.lastIndex] = pcm16Le.last()
+        }
 
         var idx = 0
         var bytePos = 0
         while (idx < sampleCount) {
+            val chState = if (safeChannels == 2 && (idx and 1) == 1) state.right else state.left
             val lo = pcm16Le[bytePos].toInt() and 0xFF
             val hi = pcm16Le[bytePos + 1].toInt()
             val rawShort = (hi shl 8) or lo
-            val normalized = rawShort / 32768.0
+            val normalized = (rawShort / 32768.0) * HEADROOM_GAIN
 
-            var shaped = lowCoeffs.process(normalized, state.lowState)
-            shaped = formantCoeffs.process(shaped, state.formantState)
-            shaped = highCoeffs.process(shaped, state.highState)
+            var shaped = lowCoeffs.process(normalized, chState.lowState)
+            shaped = formantCoeffs.process(shaped, chState.formantState)
+            shaped = highCoeffs.process(shaped, chState.highState)
+            shaped = deHissCoeffs.process(shaped, chState.deHissState)
 
-            var s = shaped.toFloat()
-            if (drive > 1.001f) {
-                s = (tanh((s * drive).toDouble()) / driveNorm).toFloat()
+            // Transparent brick-wall safety guard only for extreme peaks above 0.96.
+            if (abs(shaped) > 0.96) {
+                val sign = if (shaped >= 0.0) 1.0 else -1.0
+                val excess = abs(shaped) - 0.96
+                shaped = sign * (0.96 + 0.038 * tanh(excess * 18.0))
             }
 
-            if (bloomMix > 0.001f) {
-                val delayed = ring[state.delayIdx]
-                state.dampLp = state.dampLp * 0.65f + delayed * 0.35f
-                ring[state.delayIdx] = s + state.dampLp * 0.22f
-                state.delayIdx = (state.delayIdx + 1) % ringLen
-                s = s * (1f - bloomMix * 0.4f) + state.dampLp * bloomMix
-            }
-
-            // Smooth safety ceiling prevents harsh digital clipping on bright EQ peaks.
-            if (s > 0.90f || s < -0.90f) {
-                s = (tanh((s * 0.95).toDouble()) * 0.97).toFloat()
-            }
-
-            val intSample = (s * 32767f).toInt().coerceIn(-32768, 32767)
+            val intSample = (shaped * 32767.0).toInt().coerceIn(-32768, 32767)
             outBytes[bytePos] = (intSample and 0xFF).toByte()
             outBytes[bytePos + 1] = ((intSample shr 8) and 0xFF).toByte()
             idx++
@@ -383,6 +389,25 @@ object VoiceAudioFilter {
         val a0 = (a + 1.0) - (a - 1.0) * cosW0 + beta
         val a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0)
         val a2 = (a + 1.0) - (a - 1.0) * cosW0 - beta
+        return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+    }
+
+    private fun lowPassCoeffs(
+        sampleRate: Int,
+        freq: Double,
+        q: Double
+    ): BiquadCoeffs {
+        val w0 = 2.0 * PI * freq / sampleRate
+        val cosW0 = cos(w0)
+        val sinW0 = sin(w0)
+        val alpha = sinW0 / (2.0 * q)
+
+        val b0 = (1.0 - cosW0) / 2.0
+        val b1 = 1.0 - cosW0
+        val b2 = (1.0 - cosW0) / 2.0
+        val a0 = 1.0 + alpha
+        val a1 = -2.0 * cosW0
+        val a2 = 1.0 - alpha
         return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
     }
 }

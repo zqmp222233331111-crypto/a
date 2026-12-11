@@ -198,126 +198,95 @@ object VoiceCatalog {
             styleLabel = "Sweet young teen",
             geminiVoiceName = "Leda",
             personaTab = AssistantPersona.MAYA,
-            pitch = 1.0f,
+            pitch = 1.05f,
             speechRate = 1.0f,
             filterPreset = VoiceFilterPreset.SWEET_TEEN_SPARKLE,
-            vocalCharacterPrompt = "sweet cheerful 18-year-old girl, light bubbly cute tone, bright smiling cadence"
+            vocalCharacterPrompt = "adorable high-pitched sweet 18-year-old girl, light bubbly cute tone, bright smiling cadence, never deep or heavy"
         ),
         VoiceProfile(
             id = "Achernar",
-            styleLabel = "Soft velvet whisper",
+            styleLabel = "Soft cute velvet",
             geminiVoiceName = "Achernar",
             personaTab = AssistantPersona.MAYA,
-            pitch = 1.0f,
+            pitch = 1.04f,
             speechRate = 1.0f,
             filterPreset = VoiceFilterPreset.VELVET_SOFT_WHISPER,
-            vocalCharacterPrompt = "ultra-soft shy delicate 19-year-old girl speaking tenderly close to the ear with soft breaths"
-        ),
-        VoiceProfile(
-            id = "Aoede",
-            styleLabel = "Honey melodic",
-            geminiVoiceName = "Aoede",
-            personaTab = AssistantPersona.MAYA,
-            pitch = 1.0f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.HONEY_MELODIC_WARMTH,
-            vocalCharacterPrompt = "sweet honey-voiced young girlfriend, dreamy melodic warmth and tender affectionate pacing"
-        ),
-        VoiceProfile(
-            id = "Autonoe",
-            styleLabel = "Radiant sweetheart",
-            geminiVoiceName = "Autonoe",
-            personaTab = AssistantPersona.MAYA,
-            pitch = 1.0f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.RADIANT_SWEET_GLOW,
-            vocalCharacterPrompt = "radiant sweet-hearted young girl, expressive warmth, gentle smiles and genuine closeness"
-        ),
-        VoiceProfile(
-            id = "Zephyr",
-            styleLabel = "Sparkling joyful",
-            geminiVoiceName = "Zephyr",
-            personaTab = AssistantPersona.FRIDAY,
-            pitch = 1.0f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.CRYSTAL_JOYFUL_SHINE,
-            vocalCharacterPrompt = "bright sparkling lively young girl smiling through every word with crisp upbeat energy"
+            vocalCharacterPrompt = "ultra-sweet shy delicate young girl speaking tenderly close to the ear with cute soft breaths, never deep or masculine"
         ),
         VoiceProfile(
             id = "Laomedeia",
             styleLabel = "Bubbly cutie",
             geminiVoiceName = "Laomedeia",
             personaTab = AssistantPersona.FRIDAY,
-            pitch = 1.0f,
+            pitch = 1.07f,
             speechRate = 1.0f,
             filterPreset = VoiceFilterPreset.BUBBLY_CUTE_BOUNCE,
-            vocalCharacterPrompt = "adorable bouncy 18-year-old girl, playful cute teasing rhythm and bright happy giggles"
+            vocalCharacterPrompt = "adorable bouncy high-pitched young teen girl, playful cute teasing rhythm and bright happy giggles"
         ),
         VoiceProfile(
-            id = "Erinome",
-            styleLabel = "Crystal clear teen",
-            geminiVoiceName = "Erinome",
+            id = "Zephyr",
+            styleLabel = "Crystal sweetie",
+            geminiVoiceName = "Zephyr",
             personaTab = AssistantPersona.FRIDAY,
-            pitch = 1.0f,
+            pitch = 1.05f,
             speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.PURE_CRYSTAL_CLARITY,
-            vocalCharacterPrompt = "pure crystal-clear sweet young girl with innocent sincerity and crisp delicate articulation"
+            filterPreset = VoiceFilterPreset.CRYSTAL_JOYFUL_SHINE,
+            vocalCharacterPrompt = "bright crystal-clear cute young girl smiling through every word with crisp upbeat feminine sweetness"
         ),
         VoiceProfile(
-            id = "Callirrhoe",
-            styleLabel = "Playful teaser",
-            geminiVoiceName = "Callirrhoe",
+            id = "Aoede",
+            styleLabel = "Honey melodic",
+            geminiVoiceName = "Aoede",
+            personaTab = AssistantPersona.MAYA,
+            pitch = 1.06f,
+            speechRate = 1.0f,
+            filterPreset = VoiceFilterPreset.HONEY_MELODIC_WARMTH,
+            vocalCharacterPrompt = "sweet honey-voiced young girlfriend, light bright melodic femininity and tender affectionate pacing"
+        ),
+        VoiceProfile(
+            id = "Autonoe",
+            styleLabel = "Golden sweetheart",
+            geminiVoiceName = "Autonoe",
+            personaTab = AssistantPersona.MAYA,
+            pitch = 1.06f,
+            speechRate = 1.0f,
+            filterPreset = VoiceFilterPreset.RADIANT_SWEET_GLOW,
+            vocalCharacterPrompt = "radiant sweet-hearted cute young girl, light joyful brightness, gentle smiles and genuine closeness"
+        ),
+        VoiceProfile(
+            id = "ZephyrChanchala",
+            styleLabel = "Playful cutie",
+            geminiVoiceName = "Zephyr",
             personaTab = AssistantPersona.VENOM,
-            pitch = 1.0f,
+            pitch = 1.08f,
             speechRate = 1.0f,
             filterPreset = VoiceFilterPreset.PLAYFUL_TEASING_SMILE,
-            vocalCharacterPrompt = "playful teasing carefree young girlfriend with cute charm and smiling pauses"
+            vocalCharacterPrompt = "playful cute teasing young girl with bubbly joyful charm, cute pouts and bright smiling pauses"
         ),
         VoiceProfile(
-            id = "Pulcherrima",
-            styleLabel = "Cute expressive",
-            geminiVoiceName = "Pulcherrima",
-            personaTab = AssistantPersona.VENOM,
-            pitch = 1.0f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.CANDID_CUTE_SPARK,
-            vocalCharacterPrompt = "cute expressive candid young girlfriend with playful pouting, bright spark and vivid emotion"
-        ),
-        VoiceProfile(
-            id = "Kore",
-            styleLabel = "Tender warm youth",
-            geminiVoiceName = "Kore",
-            personaTab = AssistantPersona.VENOM,
-            pitch = 1.0f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.TENDER_BREATHY_YOUTH,
-            vocalCharacterPrompt = "tender affectionate young woman with bright breathy closeness and deep romantic warmth"
-        ),
-        VoiceProfile(
-            id = "Despina",
-            styleLabel = "Silky intimate",
-            geminiVoiceName = "Despina",
+            id = "AchernarMoon",
+            styleLabel = "Moonlight cutie",
+            geminiVoiceName = "Achernar",
             personaTab = AssistantPersona.JARVIS,
-            pitch = 1.0f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.SILKY_INTIMATE_BLOOM,
-            vocalCharacterPrompt = "silky-smooth gentle romantic young girl speaking softly and slowly with warm soothing breaths"
-        ),
-        VoiceProfile(
-            id = "Vindemiatrix",
-            styleLabel = "Dreamy moonlight",
-            geminiVoiceName = "Vindemiatrix",
-            personaTab = AssistantPersona.JARVIS,
-            pitch = 1.0f,
+            pitch = 1.05f,
             speechRate = 1.0f,
             filterPreset = VoiceFilterPreset.DREAMY_MOONLIGHT_SILK,
-            vocalCharacterPrompt = "dreamy calm tender young girl whispering softly like quiet moonlight closeness"
+            vocalCharacterPrompt = "dreamy sweet young girl whispering softly and affectionately like quiet moonlight closeness, always light and feminine"
         )
     )
 
-    fun byId(id: String): VoiceProfile =
-        allVoices.firstOrNull { it.id.equals(id, ignoreCase = true) }
-            ?: allVoices.first { it.id == "Autonoe" }
+    fun byId(id: String): VoiceProfile {
+        val exact = allVoices.firstOrNull { it.id.equals(id, ignoreCase = true) }
+        if (exact != null) return exact
+        val legacyMappedId = when (id.lowercase()) {
+            "pulcherrima", "callirrhoe" -> "ZephyrChanchala"
+            "vindemiatrix", "despina" -> "AchernarMoon"
+            "kore" -> "Aoede"
+            "erinome" -> "Zephyr"
+            else -> "Leda"
+        }
+        return allVoices.first { it.id == legacyMappedId }
+    }
 }
 
 data class LearnedTask(
@@ -418,7 +387,7 @@ data class UserSettings(
     val assistantName: String = "Maya",
     val persona: AssistantPersona = AssistantPersona.MAYA,
     val voiceEngineMode: VoiceEngineMode = VoiceEngineMode.AGENTIC,
-    val selectedVoiceId: String = "Autonoe",
+    val selectedVoiceId: String = "Leda",
     val companionLevel: CompanionLevel = CompanionLevel.FRIENDLY,
     val intenseAgeConfirmed: Boolean = false,
     val language: AppLanguage = AppLanguage.BANGLA,

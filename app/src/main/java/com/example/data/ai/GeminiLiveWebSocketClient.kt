@@ -530,6 +530,8 @@ class GeminiLiveWebSocketClient(
             put(fnDecl("get_location", "Get user's current approximate coordinates when allowed."))
             put(fnDecl("save_memory", "Save a personal fact or preference in Yaadein.", propStr("fact", "Fact to remember")))
             put(fnDecl("add_journal_note", "Save a quick note in Journal.", propStr("title", "Title"), propStr("content", "Note content")))
+            put(fnDecl("live_web_search", "Search the live internet right now for today's news, current scores, prices, currency rates, recent events, or real-time facts.", propStr("query", "Clear web search query")))
+            put(fnDecl("get_live_weather", "Fetch real-time current weather and temperature for any city.", propStr("city", "City name")))
         }
 
         val speechConfigObj = JSONObject().put(

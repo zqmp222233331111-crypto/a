@@ -36,18 +36,38 @@ object GeminiRestClient {
         history: List<RestChatTurn>,
         userPrompt: String,
         bitmap: Bitmap? = null,
-        temperature: Float? = null
+        temperature: Float? = null,
+        enableGoogleSearch: Boolean = true
     ): Result<String> = withContext(Dispatchers.IO) {
         val cleanKey = apiKey.trim()
         if (cleanKey.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Gemini API key is empty."))
         }
 
-        val payloadJson = buildPayloadJson(systemInstruction, history, userPrompt, bitmap, temperature)
+        val withSearchPayload = buildPayloadJson(
+            systemInstruction = systemInstruction,
+            history = history,
+            userPrompt = userPrompt,
+            bitmap = bitmap,
+            temperature = temperature,
+            includeSearchTools = enableGoogleSearch && bitmap == null
+        )
+        val plainPayload = buildPayloadJson(
+            systemInstruction = systemInstruction,
+            history = history,
+            userPrompt = userPrompt,
+            bitmap = bitmap,
+            temperature = temperature,
+            includeSearchTools = false
+        )
         var primaryFailure: Result<String>? = null
         for (model in REST_MODELS_PRIORITY) {
-            val res = callModel(cleanKey, model, payloadJson)
+            val res = callModel(cleanKey, model, withSearchPayload)
             if (res.isSuccess) return@withContext res
+            if (enableGoogleSearch && bitmap == null) {
+                val retryPlain = callModel(cleanKey, model, plainPayload)
+                if (retryPlain.isSuccess) return@withContext retryPlain
+            }
             if (primaryFailure == null) primaryFailure = res
         }
         primaryFailure ?: Result.failure(IllegalStateException("No Gemini model succeeded."))
@@ -58,7 +78,8 @@ object GeminiRestClient {
         history: List<RestChatTurn>,
         userPrompt: String,
         bitmap: Bitmap?,
-        temperature: Float? = null
+        temperature: Float? = null,
+        includeSearchTools: Boolean = false
     ): String {
         val root = JSONObject()
         if (systemInstruction.isNotBlank()) {
@@ -72,6 +93,14 @@ object GeminiRestClient {
         }
         if (temperature != null) {
             root.put("generationConfig", JSONObject().put("temperature", temperature.toDouble()))
+        }
+        if (includeSearchTools) {
+            root.put(
+                "tools",
+                JSONArray()
+                    .put(JSONObject().put("google_search", JSONObject()))
+                    .put(JSONObject().put("url_context", JSONObject()))
+            )
         }
 
         val contents = JSONArray()

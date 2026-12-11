@@ -12,10 +12,10 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Pure, zero-distortion linear studio vocal sculpting presets.
- * Uses smooth 2nd-order Biquad EQ + high-frequency anti-harshness smoothing with
- * headroom gain compensation—avoiding non-linear waveshaping overdrive or metallic
- * comb delays so voices stay 100% crisp, clear, and artifact-free.
+ * Pure, zero-distortion studio vocal sculpting presets tuned exclusively for
+ * bright, crystal-clear, sweet, and cute young female voices.
+ * All presets trim heavy chest lows cleanly while sculpting clear youthful formants
+ * and silky air without non-linear overdrive or metallic comb delays.
  */
 enum class VoiceFilterPreset(
     val lowShelfDb: Float,
@@ -25,131 +25,91 @@ enum class VoiceFilterPreset(
     val highAirDb: Float,
     val deHissCutoffHz: Float
 ) {
-    /** Light, bubbly 18-year-old teen girl — lighter chest weight & bright gentle clarity. */
+    /** Light, bubbly 18-year-old teen girl — trims heavy lows + bright youthful sparkle. */
     SWEET_TEEN_SPARKLE(
-        lowShelfDb = -3.0f,
-        formantFreqHz = 2350f,
-        formantGainDb = 2.2f,
+        lowShelfDb = -3.8f,
+        formantFreqHz = 2400f,
+        formantGainDb = 2.5f,
         formantQ = 0.85f,
-        highAirDb = 1.8f,
-        deHissCutoffHz = 9600f
+        highAirDb = 2.2f,
+        deHissCutoffHz = 10000f
     ),
 
-    /** Ultra-soft shy delicate voice — pillowy smoothness with silky top roll-off. */
+    /** Soft shy velvet girl — gentle chest trim with delicate silky sweetness. */
     VELVET_SOFT_WHISPER(
-        lowShelfDb = 0.8f,
-        formantFreqHz = 1200f,
-        formantGainDb = -1.2f,
+        lowShelfDb = -1.6f,
+        formantFreqHz = 1950f,
+        formantGainDb = 1.8f,
         formantQ = 0.80f,
-        highAirDb = -1.8f,
-        deHissCutoffHz = 7800f
+        highAirDb = 1.2f,
+        deHissCutoffHz = 9200f
     ),
 
     /** Sparkling joyful girl — crisp airy brilliance and clean smiling vocal lift. */
     CRYSTAL_JOYFUL_SHINE(
-        lowShelfDb = -2.2f,
+        lowShelfDb = -2.8f,
         formantFreqHz = 2650f,
-        formantGainDb = 2.0f,
-        formantQ = 0.90f,
-        highAirDb = 2.2f,
-        deHissCutoffHz = 10200f
+        formantGainDb = 2.3f,
+        formantQ = 0.88f,
+        highAirDb = 2.5f,
+        deHissCutoffHz = 10500f
     ),
 
-    /** Honey-sweet romantic girl — smooth warm lower-mid glow and clear sweetness. */
+    /** Honey-sweet romantic girl — clean melodic glow with sweet gentle air. */
     HONEY_MELODIC_WARMTH(
-        lowShelfDb = 1.5f,
-        formantFreqHz = 1650f,
-        formantGainDb = 1.4f,
-        formantQ = 0.80f,
-        highAirDb = 0.8f,
-        deHissCutoffHz = 8800f
-    ),
-
-    /** Bouncy cute animated girl — trims heaviness and focuses lively cute presence. */
-    BUBBLY_CUTE_BOUNCE(
-        lowShelfDb = -3.2f,
-        formantFreqHz = 2100f,
-        formantGainDb = 2.4f,
-        formantQ = 0.95f,
+        lowShelfDb = -1.8f,
+        formantFreqHz = 1850f,
+        formantGainDb = 2.0f,
+        formantQ = 0.82f,
         highAirDb = 1.4f,
         deHissCutoffHz = 9400f
     ),
 
-    /** Silky intimate girl — relaxed midrange with gentle romantic velvet balance. */
-    SILKY_INTIMATE_BLOOM(
-        lowShelfDb = 1.2f,
-        formantFreqHz = 950f,
-        formantGainDb = -1.6f,
-        formantQ = 0.80f,
-        highAirDb = -0.6f,
-        deHissCutoffHz = 8200f
-    ),
-
-    /** Radiant sweetheart — balanced youthful glow with crystal natural articulation. */
-    RADIANT_SWEET_GLOW(
-        lowShelfDb = -1.0f,
-        formantFreqHz = 1950f,
-        formantGainDb = 1.8f,
-        formantQ = 0.85f,
-        highAirDb = 1.6f,
-        deHissCutoffHz = 9500f
-    ),
-
-    /** Playful teasing girl — light airy top sparkle with smooth midrange curve. */
-    PLAYFUL_TEASING_SMILE(
-        lowShelfDb = -1.8f,
-        formantFreqHz = 1450f,
-        formantGainDb = -1.2f,
-        formantQ = 0.85f,
+    /** Bouncy cute animated girl — lightest chest weight and lively cute presence. */
+    BUBBLY_CUTE_BOUNCE(
+        lowShelfDb = -4.2f,
+        formantFreqHz = 2200f,
+        formantGainDb = 2.7f,
+        formantQ = 0.90f,
         highAirDb = 2.0f,
         deHissCutoffHz = 9800f
     ),
 
-    /** Pure crystal-clear young voice — ultra-clean focused clarity and innocent diction. */
-    PURE_CRYSTAL_CLARITY(
+    /** Radiant golden sweetheart — balanced youthful glow with crystal articulation. */
+    RADIANT_SWEET_GLOW(
         lowShelfDb = -2.4f,
-        formantFreqHz = 2850f,
-        formantGainDb = 2.1f,
-        formantQ = 0.90f,
-        highAirDb = 1.2f,
-        deHissCutoffHz = 10000f
-    ),
-
-    /** Dreamy late-night moonlight girl — calm warm sweetness with gentle sibilance roll-off. */
-    DREAMY_MOONLIGHT_SILK(
-        lowShelfDb = 1.6f,
-        formantFreqHz = 2400f,
-        formantGainDb = -1.5f,
-        formantQ = 0.75f,
-        highAirDb = -2.0f,
-        deHissCutoffHz = 7400f
-    ),
-
-    /** Expressive cute pouty girlfriend — forward lively sparkle with clean balance. */
-    CANDID_CUTE_SPARK(
-        lowShelfDb = -1.9f,
-        formantFreqHz = 1750f,
-        formantGainDb = 2.0f,
-        formantQ = 0.90f,
-        highAirDb = 1.5f,
-        deHissCutoffHz = 9300f
-    ),
-
-    /** Tender lifted honey-youth tone — removes chest mud while keeping airy softness. */
-    TENDER_BREATHY_YOUTH(
-        lowShelfDb = -2.8f,
-        formantFreqHz = 2500f,
-        formantGainDb = 2.3f,
-        formantQ = 0.88f,
+        formantFreqHz = 2100f,
+        formantGainDb = 2.2f,
+        formantQ = 0.85f,
         highAirDb = 1.9f,
-        deHissCutoffHz = 9700f
+        deHissCutoffHz = 9900f
+    ),
+
+    /** Playful teasing girl — bright smiling sparkle and nimble cute shimmer. */
+    PLAYFUL_TEASING_SMILE(
+        lowShelfDb = -3.5f,
+        formantFreqHz = 2500f,
+        formantGainDb = 2.6f,
+        formantQ = 0.92f,
+        highAirDb = 2.4f,
+        deHissCutoffHz = 10200f
+    ),
+
+    /** Dreamy late-night moonlight girl — calm tender sweetness with airy silk clarity. */
+    DREAMY_MOONLIGHT_SILK(
+        lowShelfDb = -1.4f,
+        formantFreqHz = 1750f,
+        formantGainDb = 1.6f,
+        formantQ = 0.78f,
+        highAirDb = 0.9f,
+        deHissCutoffHz = 9200f
     )
 }
 
 object VoiceAudioFilter {
     private const val DEFAULT_SAMPLE_RATE = 24_000
-    private const val LOW_SHELF_FREQ = 210.0
-    private const val HIGH_SHELF_FREQ = 5200.0
+    private const val LOW_SHELF_FREQ = 220.0
+    private const val HIGH_SHELF_FREQ = 5000.0
     private const val HEADROOM_GAIN = 0.84
 
     class BiquadState {
@@ -272,7 +232,6 @@ object VoiceAudioFilter {
         )
 
         val outBytes = ByteArray(pcm16Le.size)
-        // Preserve odd trailing byte unchanged if a frame ends mid-sample.
         if (pcm16Le.size and 1 == 1) {
             outBytes[pcm16Le.lastIndex] = pcm16Le.last()
         }
@@ -291,7 +250,6 @@ object VoiceAudioFilter {
             shaped = highCoeffs.process(shaped, chState.highState)
             shaped = deHissCoeffs.process(shaped, chState.deHissState)
 
-            // Transparent brick-wall safety guard only for extreme peaks above 0.96.
             if (abs(shaped) > 0.96) {
                 val sign = if (shaped >= 0.0) 1.0 else -1.0
                 val excess = abs(shaped) - 0.96

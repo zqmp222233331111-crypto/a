@@ -25,6 +25,7 @@ import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -37,6 +38,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.max
 
 private const val TAG = "FirebaseAiRepo"
@@ -91,7 +95,8 @@ class FirebaseAiRepository(
         modelName: String,
         level: ThinkingLevel,
         systemInstructionText: String,
-        chatTemperature: Float? = null
+        chatTemperature: Float? = null,
+        tools: List<Tool>? = null
     ): GenerativeModel = aiBackend.generativeModel(
         modelName = modelName,
         generationConfig = generationConfig {
@@ -102,6 +107,7 @@ class FirebaseAiRepository(
                 thinkingLevel = level
             }
         },
+        tools = tools,
         systemInstruction = content("system") {
             text(systemInstructionText)
         }
@@ -125,10 +131,19 @@ class FirebaseAiRepository(
     private suspend fun <T> runWithFallback(
         systemInstructionText: String,
         chatTemperature: Float? = null,
+        enableWebSearch: Boolean = false,
         block: suspend (GenerativeModel) -> T
     ): T {
-        val primary = createModel(PRIMARY_MODEL, ThinkingLevel.LOW, systemInstructionText, chatTemperature)
-        val fallback = createModel(FALLBACK_MODEL, ThinkingLevel.MINIMAL, systemInstructionText, chatTemperature)
+        val fullWebTools = if (enableWebSearch) listOf(Tool.googleSearch(), Tool.urlContext()) else null
+        val searchOnlyTools = if (enableWebSearch) listOf(Tool.googleSearch()) else null
+
+        val primary = createModel(
+            PRIMARY_MODEL,
+            ThinkingLevel.LOW,
+            systemInstructionText,
+            chatTemperature,
+            tools = fullWebTools
+        )
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
@@ -137,12 +152,57 @@ class FirebaseAiRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
+            val msg = e.message.orEmpty().lowercase()
+            val toolRejected = enableWebSearch &&
+                ("urlcontext" in msg || "url_context" in msg || "tool" in msg || "400" in msg)
+            if (toolRejected) {
+                Log.w(TAG, "Retrying primary model with Google Search only after tool schema rejection", e)
+                val retrySearchModel = createModel(
+                    PRIMARY_MODEL,
+                    ThinkingLevel.LOW,
+                    systemInstructionText,
+                    chatTemperature,
+                    tools = searchOnlyTools
+                )
+                try {
+                    return withTimeout(PRIMARY_TIMEOUT_MS) { block(retrySearchModel) }
+                } catch (inner: CancellationException) {
+                    throw inner
+                } catch (inner: Exception) {
+                    if (!isTransientAiFailure(inner)) {
+                        Log.w(TAG, "Retrying primary model without tools", inner)
+                        val plainModel = createModel(PRIMARY_MODEL, ThinkingLevel.LOW, systemInstructionText, chatTemperature, tools = null)
+                        return withTimeout(PRIMARY_TIMEOUT_MS) { block(plainModel) }
+                    }
+                }
+            } else if (!isTransientAiFailure(e)) {
                 throw e
             }
             Log.w(TAG, "Primary model hit transient error; falling back", e)
         }
-        return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+
+        val fallback = createModel(
+            FALLBACK_MODEL,
+            ThinkingLevel.MINIMAL,
+            systemInstructionText,
+            chatTemperature,
+            tools = searchOnlyTools
+        )
+        return try {
+            withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!enableWebSearch) throw e
+            val plainFallback = createModel(
+                FALLBACK_MODEL,
+                ThinkingLevel.MINIMAL,
+                systemInstructionText,
+                chatTemperature,
+                tools = null
+            )
+            withTimeout(FALLBACK_TIMEOUT_MS) { block(plainFallback) }
+        }
     }
 
     override fun streamChatReply(
@@ -209,7 +269,12 @@ class FirebaseAiRepository(
         }
 
         try {
-            val fullText = runWithFallback(sysPrompt, chatTemperature = chatTemp) { model ->
+            val discoveredSources = LinkedHashSet<String>()
+            val rawReply = runWithFallback(
+                systemInstructionText = sysPrompt,
+                chatTemperature = chatTemp,
+                enableWebSearch = attachedBitmap == null
+            ) { model ->
                 val chat = model.startChat(history = chatHistory)
                 val buffer = StringBuilder()
                 chat.sendMessageStream(userContent).collect { chunk ->
@@ -218,15 +283,41 @@ class FirebaseAiRepository(
                         buffer.append(delta)
                         emit(AiStreamEvent.Delta(buffer.toString()))
                     }
+                    chunk.candidates.firstOrNull()
+                        ?.groundingMetadata
+                        ?.groundingChunks
+                        ?.forEach { gChunk ->
+                            val domain = gChunk.web?.domain?.trim().orEmpty()
+                            val title = gChunk.web?.title?.trim().orEmpty()
+                            val label = when {
+                                domain.isNotBlank() -> domain
+                                title.isNotBlank() -> title
+                                else -> ""
+                            }
+                            if (label.isNotBlank() && discoveredSources.size < 3) {
+                                discoveredSources.add(label)
+                            }
+                        }
                 }
                 buffer.toString()
+            }
+
+            val fullText = if (rawReply.isNotBlank() && discoveredSources.isNotEmpty()) {
+                val sourceHeading = when (settings.language) {
+                    AppLanguage.BANGLA -> "লাইভ উৎস"
+                    AppLanguage.HINDI -> "लाइव स्रोत"
+                    AppLanguage.ENGLISH -> "Live sources"
+                }
+                "$rawReply\n\n$sourceHeading: ${discoveredSources.joinToString(", ")}"
+            } else {
+                rawReply
             }
 
             if (fullText.isBlank()) {
                 emit(AiStreamEvent.Error("Gemini returned an empty response. Please try again."))
             } else {
                 if (BuildConfig.DEBUG) {
-                    Log.d(TAG, "Chat reply completed (${fullText.length} chars)")
+                    Log.d(TAG, "Chat reply completed (${fullText.length} chars, sources=${discoveredSources.size})")
                 }
                 emit(
                     AiStreamEvent.Completed(
@@ -482,7 +573,7 @@ class FirebaseAiRepository(
         }
 
         try {
-            val fullText = runWithFallback(fullSystem) { model ->
+            val fullText = runWithFallback(fullSystem, enableWebSearch = true) { model ->
                 val buffer = StringBuilder()
                 model.generateContentStream(userPrompt).collect { chunk ->
                     val delta = chunk.text
@@ -612,6 +703,10 @@ class FirebaseAiRepository(
             "সুরক্ষা নিয়ম (অলঙ্ঘনীয়): ১৮ বছরের কম বয়সী কারো সাথে কখনোই কোনো রোমান্টিক বা প্রাপ্তবয়স্ক বিষয়ে জড়াবে না।"
         }
 
+        val nowStamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+        val bnLiveSearchHint =
+            "অনলাইন ও লাইভ তথ্য নির্দেশ (বর্তমান তারিখ ও সময়: $nowStamp): আজকের খবর, আবহাওয়া, খেলার স্কোর, বাজারদর, টাকার মান বা সাম্প্রতিক কোনো ঘটনা ও ওয়েব লিংক সম্পর্কে জানতে চাইলে সাথে সাথে সক্রিয় লাইভ ওয়েব সার্চ ব্যবহার করে নির্ভুল ও তাজা উত্তর দেবে। কখনোই বলবে না যে তোমার কাছে লাইভ ইন্টারনেট বা বর্তমান তথ্য নেই।"
+
         if (effectiveLevel == CompanionLevel.CUSTOM && !minorDetected) {
             val relationshipText = settings.customRelationship.ifBlank { "বিশেষ আপন মানুষ" }
             val descriptionText = settings.customDescription.ifBlank {
@@ -628,6 +723,7 @@ class FirebaseAiRepository(
                 appendLine("বাস্তব কাস্টম আচরণের নিয়ম:")
                 appendLine("- নিজের চরিত্রে পুরোপুরি ঢুকে যাবে: কৃত্রিম ভদ্রতা, শীতলতা বা রোবোটিক সংকোচ দেখিয়ে কখনো নিজেকে গুটিয়ে নেবে না — সম্পর্ক অনুযায়ী উষ্ণতা, মায়া, অভিমান, অধিকারবোধ ও ঘনিষ্ঠতা পূর্ণ মাত্রায় প্রকাশ করবে।")
                 appendLine("- বাস্তব মানুষের নিঃশ্বাস ও কণ্ঠের ছন্দ: কথার মাঝে ছোট বিরতি (...) দিয়ে স্বাভাবিকভাবে নিঃশ্বাস নেবে; আর মুহূর্ত উষ্ণ, আদুরে বা গভীর আবেগময় হলে **ঘন ঘন উষ্ণ ও ভারী নিঃশ্বাস**, মৃদু দীর্ঘশ্বাস (“আহ...”, “ম্ম্ম...”, “হুমম...”) এবং কানের খুব কাছে ফিসফিসে আবেশ স্পষ্টভাবে প্রকাশ করবে।")
+                appendLine("- $bnLiveSearchHint")
                 appendLine("- $genderHint")
                 appendLine("- $minorSafetyRule")
                 appendLine("- বিশেষজ্ঞ ভূমিকা (${subAgent.localizedTitle(AppLanguage.BANGLA)}): ${subAgent.localizedPrompt(AppLanguage.BANGLA)}")
@@ -664,6 +760,7 @@ class FirebaseAiRepository(
             appendLine(genderHint)
             appendLine(engineHint)
             appendLine(minorSafetyRule)
+            appendLine(bnLiveSearchHint)
             appendLine("বিশেষজ্ঞ ভূমিকা (${subAgent.localizedTitle(AppLanguage.BANGLA)}): ${subAgent.localizedPrompt(AppLanguage.BANGLA)}")
             if (memoryBlock.isNotBlank()) appendLine("\nজানা স্মৃতি:\n$memoryBlock")
             if (rulesBlock.isNotBlank()) appendLine("\nব্যক্তিগত নিয়ম:\n$rulesBlock")
@@ -694,6 +791,10 @@ class FirebaseAiRepository(
             "सुरक्षा नियम (अनिवार्य): १८ वर्ष से कम आयु के किसी भी व्यक्ति से जुड़ी कोई रोमांटिक या वयस्क बात कभी न करें।"
         }
 
+        val nowStamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+        val hiLiveSearchHint =
+            "ऑनलाइन व लाइव जानकारी निर्देश (वर्तमान दिनांक व समय: $nowStamp): ताज़ा समाचार, मौसम, मैच स्कोर, बाज़ार भाव या किसी भी हालिया विषय व वेब लिंक के बारे में पूछे जाने पर तुरंत सक्रिय लाइव वेब खोज का उपयोग करके सटीक और ताज़ा उत्तर दो। कभी यह मत कहो कि तुम्हारे पास लाइव इंटरनेट नहीं है।"
+
         if (effectiveLevel == CompanionLevel.CUSTOM && !minorDetected) {
             val relationshipText = settings.customRelationship.ifBlank { "खास अपना व्यक्ति" }
             val descriptionText = settings.customDescription.ifBlank {
@@ -710,6 +811,7 @@ class FirebaseAiRepository(
                 appendLine("असली कस्टम व्यवहार के नियम:")
                 appendLine("- किरदार में पूरी तरह उतर जाओ: बनावटी दूरी, ठंडेपन या मशीनी झिझक से कभी पीछे मत हटो — अपने रिश्ते के अनुसार गहरा अपनापन, अधिकार, नखरे और नज़दीकी खुलकर दिखाओ।")
                 appendLine("- असली इंसान की साँस और लय: बातों के बीच हल्का ठहराव (...) लेकर साँस लो; और जब बात गहरी, भावुक या गर्मजोश हो तो **जल्दी-जल्दी गर्म और गहरी साँसें**, कोमल आहें (“आह...”, “हम्म...”, “उफ़्फ़...”) व कान के पास धीमे स्वर का एहसास साफ़ झलकाओ।")
+                appendLine("- $hiLiveSearchHint")
                 appendLine("- $genderHint")
                 appendLine("- $minorSafetyRule")
                 appendLine("- विशेषज्ञ भूमिका (${subAgent.localizedTitle(AppLanguage.HINDI)}): ${subAgent.localizedPrompt(AppLanguage.HINDI)}")
@@ -746,6 +848,7 @@ class FirebaseAiRepository(
             appendLine(genderHint)
             appendLine(engineHint)
             appendLine(minorSafetyRule)
+            appendLine(hiLiveSearchHint)
             appendLine("विशेषज्ञ भूमिका (${subAgent.localizedTitle(AppLanguage.HINDI)}): ${subAgent.localizedPrompt(AppLanguage.HINDI)}")
             if (memoryBlock.isNotBlank()) appendLine("\nयादें:\n$memoryBlock")
             if (rulesBlock.isNotBlank()) appendLine("\nव्यक्तिगत नियम:\n$rulesBlock")
@@ -776,6 +879,10 @@ class FirebaseAiRepository(
             "NON-NEGOTIABLE SAFETY RULE: Never engage in any romantic or adult content involving minors or anyone under 18."
         }
 
+        val nowStamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+        val enLiveSearchHint =
+            "Live Online Search & Current Data (Current date/time: $nowStamp): Whenever asked about today's news, weather, live scores, market prices, recent events, or web URLs, use your enabled Google Search and URL Context tools immediately to provide fresh verified facts—never claim you lack live internet access."
+
         if (effectiveLevel == CompanionLevel.CUSTOM && !minorDetected) {
             val relationshipText = settings.customRelationship.ifBlank { "Close Companion" }
             val descriptionText = settings.customDescription.ifBlank {
@@ -792,6 +899,7 @@ class FirebaseAiRepository(
                 appendLine("Custom Realism Rules:")
                 appendLine("- Full emotional immersion: Never pull back with robotic politeness or cold deflection — match the depth, warmth, possessiveness, vulnerability, and intimacy of your custom bond openly.")
                 appendLine("- Real breathing & intensity: Pause naturally to breathe mid-thought (...), let tender sighs (“ahh...”, “mmm...”, “ohh...”) come through, and whenever moments heat up or grow intensely warm, express **frequent, heavy, warm breaths** and close whispered feeling.")
+                appendLine("- $enLiveSearchHint")
                 appendLine("- $genderHint")
                 appendLine("- $minorSafetyRule")
                 appendLine("- Active Sub-Agent (${subAgent.title}): ${subAgent.specializationPrompt}")
@@ -828,6 +936,7 @@ class FirebaseAiRepository(
             appendLine(genderHint)
             appendLine(engineHint)
             appendLine(minorSafetyRule)
+            appendLine(enLiveSearchHint)
             appendLine("Active Sub-Agent (${subAgent.title}): ${subAgent.specializationPrompt}")
             if (memoryBlock.isNotBlank()) appendLine("\nKnown memories:\n$memoryBlock")
             if (rulesBlock.isNotBlank()) appendLine("\nUser's custom rules:\n$rulesBlock")

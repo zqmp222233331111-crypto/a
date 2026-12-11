@@ -178,7 +178,7 @@ private object EnglishMayaStrings : MayaStrings {
     override val settingsVoiceSection = "Voice & Audio"
     override val settingsVoiceEngineTitle = "Voice Engine"
     override val settingsVoiceChoiceTitle = "Choose Voice"
-    override val settingsVoicePreviewHint = "Explore 12 unique sweet young-girl voices & filters"
+    override val settingsVoicePreviewHint = "Explore 8 cute young-girl voices & clean filters"
     override val settingsMoreSection = "Preferences"
     override val settingsDarkThemeTitle = "Theme Mode"
     override val settingsThemeSystem = "System"
@@ -484,17 +484,13 @@ private object EnglishMayaStrings : MayaStrings {
     override val voiceStyleLabel: (String) -> String = { id ->
         when (id.lowercase()) {
             "leda" -> "Sweet young teen"
-            "achernar" -> "Soft velvet whisper"
-            "aoede" -> "Honey melodic"
-            "autonoe" -> "Radiant sweetheart"
-            "zephyr" -> "Sparkling joyful"
+            "achernar" -> "Soft cute velvet"
             "laomedeia" -> "Bubbly cutie"
-            "erinome" -> "Crystal clear teen"
-            "callirrhoe" -> "Playful teaser"
-            "pulcherrima" -> "Cute expressive"
-            "kore" -> "Tender warm youth"
-            "despina" -> "Silky intimate"
-            "vindemiatrix" -> "Dreamy moonlight"
+            "zephyr" -> "Crystal sweetie"
+            "aoede" -> "Honey melodic"
+            "autonoe" -> "Golden sweetheart"
+            "zephyrchanchala" -> "Playful cutie"
+            "achernarmoon" -> "Moonlight cutie"
             else -> id
         }
     }
@@ -502,17 +498,13 @@ private object EnglishMayaStrings : MayaStrings {
         when (id.lowercase()) {
             "leda" -> "Sparkle Teen Filter"
             "achernar" -> "Velvet Whisper Filter"
+            "laomedeia" -> "Bubbly Cute Filter"
+            "zephyr" -> "Crystal Joy Filter"
             "aoede" -> "Honey Warmth Filter"
             "autonoe" -> "Radiant Sweet Filter"
-            "zephyr" -> "Crystal Joy Filter"
-            "laomedeia" -> "Bubbly Cute Filter"
-            "erinome" -> "Pure Clarity Filter"
-            "callirrhoe" -> "Playful Smile Filter"
-            "pulcherrima" -> "Cute Spark Filter"
-            "kore" -> "Breathy Youth Filter"
-            "despina" -> "Silky Bloom Filter"
-            "vindemiatrix" -> "Moonlight Silk Filter"
-            else -> "Custom Voice Filter"
+            "zephyrchanchala" -> "Playful Smile Filter"
+            "achernarmoon" -> "Moonlight Silk Filter"
+            else -> "Cute Voice Filter"
         }
     }
     override val weatherConditionLabel: (String) -> String = { cond -> cond }

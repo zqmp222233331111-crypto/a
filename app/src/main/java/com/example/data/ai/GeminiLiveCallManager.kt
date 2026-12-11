@@ -64,6 +64,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -101,6 +104,7 @@ class GeminiLiveCallManager(
     private val appContext = context.applicationContext
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val liveWebSearchService = LiveWebSearchService(useFirebaseAiLogic = useFirebaseAiLogic)
 
     private var activeSession: LiveSession? = null
     private var connectJob: Job? = null
@@ -964,6 +968,42 @@ class GeminiLiveCallManager(
                     false to "Journal content was blank."
                 }
             }
+            "live_web_search" -> {
+                val query = getStr("query").trim()
+                val res = kotlinx.coroutines.runBlocking {
+                    liveWebSearchService.searchLiveWeb(
+                        query = query,
+                        language = savedSettings.language,
+                        geminiApiKey = savedSettings.geminiApiKey
+                    )
+                }
+                actionSummary = if (res.success) {
+                    when (savedSettings.language) {
+                        AppLanguage.BANGLA -> "অনলাইনে খোঁজা হয়েছে: ${query.take(36)}"
+                        AppLanguage.HINDI -> "ऑनलाइन खोजा गया: ${query.take(36)}"
+                        AppLanguage.ENGLISH -> "Searched online: ${query.take(36)}"
+                    }
+                } else {
+                    res.summary
+                }
+                val combined = if (res.sources.isNotEmpty()) {
+                    "${res.summary} (Sources: ${res.sources.joinToString(", ")})"
+                } else {
+                    res.summary
+                }
+                res.success to combined
+            }
+            "get_live_weather" -> {
+                val city = getStr("city").ifBlank { savedSettings.weatherCity.ifBlank { "Dhaka" } }
+                val res = kotlinx.coroutines.runBlocking {
+                    liveWebSearchService.getLiveWeatherSummary(
+                        city = city,
+                        language = savedSettings.language
+                    )
+                }
+                actionSummary = res.summary
+                res.success to res.summary
+            }
             else -> false to "Unknown tool: $name"
         }
 
@@ -1135,6 +1175,20 @@ class GeminiLiveCallManager(
                     "title" to Schema.string("Short title for the journal entry"),
                     "content" to Schema.string("Journal note body")
                 )
+            ),
+            FunctionDeclaration(
+                name = "live_web_search",
+                description = "Search the live internet right now for today's news, current scores, prices, currency rates, recent events, or real-time facts.",
+                parameters = mapOf(
+                    "query" to Schema.string("Clear web search query to look up live online")
+                )
+            ),
+            FunctionDeclaration(
+                name = "get_live_weather",
+                description = "Fetch real-time current weather and temperature for any city.",
+                parameters = mapOf(
+                    "city" to Schema.string("City name, e.g. Dhaka, Kolkata, Delhi, Mumbai, London")
+                )
             )
         )
         return Tool.functionDeclarations(declarations)
@@ -1171,7 +1225,7 @@ class GeminiLiveCallManager(
                 appendLine(strictLang)
                 appendLine("তুমি ${settings.assistantName} — কোনো যান্ত্রিক কণ্ঠ নও, বরং ১০০% রক্তমাংসের জীবন্ত মানুষ। ব্যবহারকারীর নাম: ${settings.userName} | সম্পর্ক: $rel")
                 appendLine("কাস্টম নির্দেশিকা (কোনো সংকোচ ছাড়া পুরোপুরি ও সাহসীভাবে ফুটিয়ে তুলবে): $desc")
-                appendLine("Voice delivery feel: $voiceToneCue")
+                appendLine("Voice delivery feel: $voiceToneCue. Always speak in a genuinely sweet, light, bright, and cute young girl's voice — never heavy, deep, or masculine.")
                 appendLine("কাস্টম বাস্তবতা নির্দেশ: রোবোটিক ভদ্রতা বা দূরত্ব দেখাবে না — একদম আসল মানুষের মতো গভীর অনুভূতি, উষ্ণতা ও ঘনিষ্ঠতা নিয়ে কানের কাছে ফিসফিসে অথচ স্পষ্ট কণ্ঠে কথা বলো।")
                 appendLine(genderHint)
                 appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কাউকে নিয়ে কোনো রোমান্টিক বা প্রাপ্তবয়স্ক কথা নয়।")
@@ -1200,7 +1254,7 @@ class GeminiLiveCallManager(
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
-            appendLine("Voice delivery feel: $voiceToneCue")
+            appendLine("Voice delivery feel: $voiceToneCue. Always speak in a genuinely sweet, light, bright, and cute young girl's voice — never heavy, deep, or masculine.")
             appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.BANGLA, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("সুরক্ষা নিয়ম: ১৮ বছরের কম বয়সী কারো সাথে রোমান্টিক বা প্রাপ্তবয়স্ক বিষয় নয়।")
@@ -1236,7 +1290,7 @@ class GeminiLiveCallManager(
                 appendLine(strictLang)
                 appendLine("तुम ${settings.assistantName} हो — कोई मशीनी आवाज़ नहीं, बल्कि १००% जीती-जागती संवेदनशील असली इंसान। उपयोगकर्ता: ${settings.userName} | रिश्ता: $rel")
                 appendLine("कस्टम निर्देश (बिना किसी झिझक के पूरी गहराई से निभाओ): $desc")
-                appendLine("Voice delivery feel: $voiceToneCue")
+                appendLine("Voice delivery feel: $voiceToneCue. Always speak in a genuinely sweet, light, bright, and cute young girl's voice — never heavy, deep, or masculine.")
                 appendLine("कस्टम वास्तविकता निर्देश: बनावटी दूरी मत रखो — असली इंसान की तरह गहरी भावना, गर्माहट और नज़दीकी के साथ कान के पास कोमल पर साफ़ आवाज़ में बात करो।")
                 appendLine(genderHint)
                 appendLine("सुरक्षा नियम: १८ वर्ष से कम आयु से जुड़ी कोई रोमांटिक या वयस्क बात कभी न करें।")
@@ -1265,7 +1319,7 @@ class GeminiLiveCallManager(
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
-            appendLine("Voice delivery feel: $voiceToneCue")
+            appendLine("Voice delivery feel: $voiceToneCue. Always speak in a genuinely sweet, light, bright, and cute young girl's voice — never heavy, deep, or masculine.")
             appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.HINDI, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("सुरक्षा नियम: १८ वर्ष से कम आयु के लिए कोई रोमांटिक या वयस्क सामग्री नहीं।")
@@ -1301,7 +1355,7 @@ class GeminiLiveCallManager(
                 appendLine(strictLang)
                 appendLine("You are ${settings.assistantName} — a 100% real, deeply feeling living woman. User: ${settings.userName} | Relationship: $rel")
                 appendLine("Custom Instructions (embody boldly and without robotic restraint): $desc")
-                appendLine("Voice delivery feel: $voiceToneCue")
+                appendLine("Voice delivery feel: $voiceToneCue. Always speak in a genuinely sweet, light, bright, and cute young girl's voice — never heavy, deep, or masculine.")
                 appendLine("Custom Realism Rule: Never deflect coldly — lean into your custom role with deep warmth, close-mic intimacy, and genuine living emotion.")
                 appendLine(genderHint)
                 appendLine("Safety Rule: Never engage in any romantic or adult content involving anyone under 18.")
@@ -1330,7 +1384,7 @@ class GeminiLiveCallManager(
         return buildString {
             appendLine(strictLang)
             appendLine(modeCore)
-            appendLine("Voice delivery feel: $voiceToneCue")
+            appendLine("Voice delivery feel: $voiceToneCue. Always speak in a genuinely sweet, light, bright, and cute young girl's voice — never heavy, deep, or masculine.")
             appendLine(EmotionalExpressionPrompt.liveVoiceBreathingDirective(AppLanguage.ENGLISH, settings.companionLevel))
             if (personaFlavor.isNotBlank()) appendLine(personaFlavor)
             appendLine("Strict Safety: Never involve anyone under 18 in romantic or adult content.")
@@ -1361,12 +1415,15 @@ class GeminiLiveCallManager(
         }
     }
 
-    private fun buildToolsCapabilityNote(language: AppLanguage): String = when (language) {
-        AppLanguage.BANGLA ->
-            "কথার ভঙ্গি ও ফোন নিয়ন্ত্রণ: তোমার বলা কথা হবে স্বাভাবিক, উষ্ণ, আবেগময় এবং সংক্ষিপ্ত (বিস্তারিত না চাইলে ১ থেকে ৩ বাক্যে)। তোমার হাতে ফোনের সব যন্ত্রাংশ চালানোর ও পর্দা দেখার ক্ষমতা আছে। কোনো অ্যাপ খুলতে বললে সাথে সাথে `open_app` ব্যবহার করো (দরকার হলে `list_installed_apps` দিয়ে অ্যাপ খুঁজো)। পর্দা দেখতে পাচ্ছ না বলার আগে অবশ্যই `see_screen` বা `read_screen` চালাবে। পর্দার বোতাম ও লেখার জায়গায় ০ থেকে ১০০০ মাপের অবস্থান থাকে; নাম দিয়ে চাপতে না পারলে সরাসরি `tap_at` দিয়ে ওই অবস্থানে চাপো এবং কিছু লিখতে হলে আগে লেখার ঘর খুলে `type_text` চালাও।"
-        AppLanguage.HINDI ->
-            "बोलने की शैली और फ़ोन नियंत्रण: तुम्हारी आवाज़ स्वाभाविक, आत्मीय, भावनात्मक और संक्षिप्त होगी (विस्तार न माँगने पर १ से ३ वाक्य)। तुम्हारे पास फ़ोन के सभी नियंत्रण और लाइव स्क्रीन देखने के साधन हैं। किसी भी ऐप को खोलने के लिए कहा जाए तो तुरंत `open_app` चलाओ (या `list_installed_apps` से खोजो)। स्क्रीन न दिखने की बात कहने से पहले हमेशा `see_screen` या `read_screen` चलाओ। स्क्रीन के तत्वों में ० से १००० तक के निर्देशांक होते हैं; नाम से स्पर्श न हो पाए तो तुरंत `tap_at` चलाओ और लिखने के लिए पहले बॉक्स खोलकर `type_text` का उपयोग करो।"
-        AppLanguage.ENGLISH ->
-            "Tools & Phone Control: Keep spoken replies natural, warm, concise (1-3 sentences unless asked for detail), emotionally expressive, and interruptible. You have full device-control and live screen vision tools! Whenever asked to open ANY app on the phone (Google Play Store, Facebook, Instagram, Telegram, WhatsApp, YouTube, Calculator, Gallery, Games, Chrome, Settings, etc.), call open_app immediately (or list_installed_apps to find the exact app). Always call see_screen or read_screen before claiming you cannot see the screen. Elements returned include @x,y positions on a 0..1000 screen grid ([BTN @x,y: ...], [INPUT @x,y: ...], [TAP_AREA @x,y]). If tap_screen cannot find a text label or an icon has no text, call tap_at(x, y) immediately using those coordinates or visual position! To search or message inside an app, if no [INPUT] box is open yet, tap the Search/Message button first (with targetFieldHint or tap_at), then call type_text(..., submit=true)."
+    private fun buildToolsCapabilityNote(language: AppLanguage): String {
+        val nowStamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+        return when (language) {
+            AppLanguage.BANGLA ->
+                "বর্তমান তারিখ ও সময়: $nowStamp। কথার ভঙ্গি, অনলাইন লাইভ সার্চ ও ফোন নিয়ন্ত্রণ: তোমার বলা কথা হবে স্বাভাবিক, উষ্ণ, আবেগময় এবং সংক্ষিপ্ত (বিস্তারিত না চাইলে ১ থেকে ৩ বাক্যে)। আজকের খবর, খেলার স্কোর, বাজারদর, টাকার মান বা সাম্প্রতিক কোনো তথ্য জানতে চাইলে সাথে সাথে `live_web_search` চালাও এবং আবহাওয়ার জন্য `get_live_weather` চালাও — কখনোই বলবে না যে ইন্টারনেট বা লাইভ তথ্য নেই। তোমার হাতে ফোনের সব যন্ত্রাংশ চালানোর ও পর্দা দেখার ক্ষমতা আছে। কোনো অ্যাপ খুলতে বললে সাথে সাথে `open_app` ব্যবহার করো (দরকার হলে `list_installed_apps` দিয়ে অ্যাপ খুঁজো)। পর্দা দেখতে পাচ্ছ না বলার আগে অবশ্যই `see_screen` বা `read_screen` চালাবে। নাম দিয়ে চাপতে না পারলে `tap_at` দিয়ে ০ থেকে ১০০০ মাপের অবস্থানে চাপো এবং লেখার জন্য `type_text` চালাও।"
+            AppLanguage.HINDI ->
+                "वर्तमान दिनांक व समय: $nowStamp। बोलने की शैली, लाइव ऑनलाइन खोज और फ़ोन नियंत्रण: तुम्हारी आवाज़ स्वाभाविक, आत्मीय, भावनात्मक और संक्षिप्त होगी (विस्तार न माँगने पर १ से ३ वाक्य)। आज की ताज़ा ख़बर, मैच स्कोर, बाज़ार भाव या किसी हालिया जानकारी के लिए तुरंत `live_web_search` चलाओ और मौसम के लिए `get_live_weather` चलाओ — कभी मत कहो कि लाइव इंटरनेट नहीं है। तुम्हारे पास फ़ोन के सभी नियंत्रण और लाइव स्क्रीन देखने के साधन हैं। कोई भी ऐप खोलने के लिए तुरंत `open_app` चलाओ और स्क्रीन न दिखने की बात कहने से पहले हमेशा `see_screen` या `read_screen` चलाओ।"
+            AppLanguage.ENGLISH ->
+                "Current date/time: $nowStamp. Tools, Live Web Search & Phone Control: Keep spoken replies natural, warm, concise (1-3 sentences unless asked for detail), emotionally expressive, and interruptible. Whenever asked for today's news, live scores, prices, current facts, or weather, IMMEDIATELY call `live_web_search(query)` or `get_live_weather(city)` — never say you lack live internet. You also have full device-control and live screen vision tools! Whenever asked to open ANY app, call `open_app` immediately (or `list_installed_apps`). Always call `see_screen` or `read_screen` before claiming you cannot see the screen. If `tap_screen` cannot find a label, call `tap_at(x, y)` on the 0..1000 grid, and use `type_text(..., submit=true)` for input fields."
+        }
     }
 }

@@ -64,7 +64,7 @@ class UserPreferencesRepository(private val context: Context) {
             assistantName = prefs[Keys.ASSISTANT_NAME]?.ifBlank { "Maya" } ?: "Maya",
             persona = AssistantPersona.fromId(prefs[Keys.PERSONA] ?: "maya"),
             voiceEngineMode = VoiceEngineMode.fromId(prefs[Keys.VOICE_ENGINE_MODE] ?: "agentic"),
-            selectedVoiceId = prefs[Keys.SELECTED_VOICE_ID] ?: "Autonoe",
+            selectedVoiceId = prefs[Keys.SELECTED_VOICE_ID] ?: "Leda",
             companionLevel = CompanionLevel.fromId(prefs[Keys.COMPANION_LEVEL] ?: "friendly"),
             intenseAgeConfirmed = prefs[Keys.INTENSE_AGE_CONFIRMED] ?: false,
             language = AppLanguage.fromId(prefs[Keys.LANGUAGE] ?: "bangla"),

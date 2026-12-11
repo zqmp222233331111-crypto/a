@@ -160,7 +160,7 @@ class FirestoreRepository(
                     "assistantName" to "Maya",
                     "persona" to AssistantPersona.MAYA.id,
                     "voiceEngineMode" to VoiceEngineMode.AGENTIC.id,
-                    "selectedVoiceId" to "Autonoe",
+                    "selectedVoiceId" to "Leda",
                     "companionLevel" to CompanionLevel.FRIENDLY.id,
                     "intenseAgeConfirmed" to false,
                     "language" to AppLanguage.BANGLA.id,

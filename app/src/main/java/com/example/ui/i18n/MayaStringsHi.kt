@@ -178,7 +178,7 @@ private object HindiMayaStrings : MayaStrings {
     override val settingsVoiceSection = "आवाज़ और स्वर"
     override val settingsVoiceEngineTitle = "वॉइस इंजन"
     override val settingsVoiceChoiceTitle = "आवाज़ चुनें"
-    override val settingsVoicePreviewHint = "12 अनोखी मीठी युवा आवाज़ें और फ़िल्टर सुनें"
+    override val settingsVoicePreviewHint = "8 अनोखी क्यूट युवा आवाज़ें और साफ़ फ़िल्टर सुनें"
     override val settingsMoreSection = "अतिरिक्त विकल्प"
     override val settingsDarkThemeTitle = "थीम मोड"
     override val settingsThemeSystem = "सिस्टम"
@@ -485,16 +485,12 @@ private object HindiMayaStrings : MayaStrings {
         when (id.lowercase()) {
             "leda" -> "मीठी किशोरी"
             "achernar" -> "मखमली कोमल फुसफुसाहट"
-            "aoede" -> "शहद-सी सुरीली"
-            "autonoe" -> "दिलकश प्यारी"
-            "zephyr" -> "खिलखिलाती चमक"
             "laomedeia" -> "चुलबुली प्यारी"
-            "erinome" -> "निर्मल स्पष्ट युवती"
-            "callirrhoe" -> "नटखट मुस्कुराहट"
-            "pulcherrima" -> "प्यारी चंचल"
-            "kore" -> "कोमल साँसों वाली युवा"
-            "despina" -> "रेशमी आत्मीय"
-            "vindemiatrix" -> "चाँदनी-सी स्वप्निल"
+            "zephyr" -> "क्रिस्टल-सी मीठी"
+            "aoede" -> "शहद-सी सुरीली"
+            "autonoe" -> "सुनहरी दिलकश"
+            "zephyrchanchala" -> "नटखट प्यारी"
+            "achernarmoon" -> "चाँदनी-सी प्यारी"
             else -> id
         }
     }
@@ -502,17 +498,13 @@ private object HindiMayaStrings : MayaStrings {
         when (id.lowercase()) {
             "leda" -> "चमकती युवा फ़िल्टर"
             "achernar" -> "मखमली फुसफुसाहट फ़िल्टर"
-            "aoede" -> "मधुर गर्माहट फ़िल्टर"
-            "autonoe" -> "दमकती मिठास फ़िल्टर"
-            "zephyr" -> "क्रिस्टल ख़ुशी फ़िल्टर"
             "laomedeia" -> "चुलबुली क्यूट फ़िल्टर"
-            "erinome" -> "निर्मल स्पष्टता फ़िल्टर"
-            "callirrhoe" -> "शरारती मुस्कान फ़िल्टर"
-            "pulcherrima" -> "चंचल चमक फ़िल्टर"
-            "kore" -> "कोमल साँस युवा फ़िल्टर"
-            "despina" -> "रेशमी नज़दीकी फ़िल्टर"
-            "vindemiatrix" -> "चाँदनी कोमल फ़िल्टर"
-            else -> "विशेष आवाज़ फ़िल्टर"
+            "zephyr" -> "क्रिस्टल ख़ुशी फ़िल्टर"
+            "aoede" -> "मधुर आभा फ़िल्टर"
+            "autonoe" -> "सुनहरी मिठास फ़िल्टर"
+            "zephyrchanchala" -> "शरारती मुस्कान फ़िल्टर"
+            "achernarmoon" -> "चाँदनी कोमल फ़िल्टर"
+            else -> "क्यूट आवाज़ फ़िल्टर"
         }
     }
     override val weatherConditionLabel: (String) -> String = { cond ->

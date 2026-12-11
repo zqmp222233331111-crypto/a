@@ -226,29 +226,43 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun femaleVoicesCatalogHasTwelveDistinctYouthfulProfiles() {
+    fun femaleVoicesCatalogHasEightPureCuteYouthfulProfiles() {
         val voices = com.example.model.VoiceCatalog.allVoices
-        assertEquals(12, voices.size)
-        assertEquals(12, voices.map { it.id }.toSet().size)
-        assertEquals(12, voices.map { it.geminiVoiceName }.toSet().size)
-        assertEquals(12, voices.map { it.filterPreset }.toSet().size)
+        assertEquals(8, voices.size)
+        assertEquals(8, voices.map { it.id }.toSet().size)
+        assertEquals(8, voices.map { it.filterPreset }.toSet().size)
 
-        val forbiddenVoices = setOf("Gacrux", "Sulafat", "Charon", "Fenrir", "Puck", "Orus")
-        assertTrue(voices.none { it.geminiVoiceName in forbiddenVoices })
+        val excludedHeavyOrMaleVoices = setOf(
+            "Pulcherrima", "Callirrhoe", "Vindemiatrix", "Despina",
+            "Kore", "Erinome", "Gacrux", "Sulafat", "Charon", "Fenrir", "Puck", "Orus"
+        )
+        assertTrue(voices.none { it.geminiVoiceName in excludedHeavyOrMaleVoices })
+        assertTrue(voices.any { it.geminiVoiceName == "Leda" })
         assertTrue(voices.any { it.geminiVoiceName == "Achernar" })
+        assertTrue(voices.any { it.geminiVoiceName == "Laomedeia" })
+        assertTrue(voices.any { it.geminiVoiceName == "Zephyr" })
+
+        for (persona in com.example.model.AssistantPersona.entries) {
+            assertTrue("Persona tab $persona should have at least one cute voice", voices.any { it.personaTab == persona })
+        }
 
         for (v in voices) {
-            assertEquals("Hardware pitch must stay 1.0f for clean lossless audio on ${v.id}", 1.0f, v.pitch, 0.001f)
-            assertEquals("Hardware rate must stay 1.0f for clean lossless audio on ${v.id}", 1.0f, v.speechRate, 0.001f)
+            assertTrue("Pitch must stay in clean cute lift range 1.03..1.09 on ${v.id}", v.pitch in 1.03f..1.09f)
+            assertEquals("Speech rate must stay 1.0f for zero crackle on ${v.id}", 1.0f, v.speechRate, 0.001f)
+            assertTrue("Low shelf must trim chest bass (< 0 dB) on ${v.id}", v.filterPreset.lowShelfDb < 0f)
+            assertTrue("Youthful presence must lift clarity (> 0 dB) on ${v.id}", v.filterPreset.formantGainDb > 0f)
             assertTrue(v.vocalCharacterPrompt.isNotBlank())
         }
 
-        assertEquals("Autonoe", com.example.model.VoiceCatalog.byId("Gacrux").id)
-        assertEquals("Autonoe", com.example.model.VoiceCatalog.byId("Sulafat").id)
+        assertEquals("ZephyrChanchala", com.example.model.VoiceCatalog.byId("Pulcherrima").id)
+        assertEquals("AchernarMoon", com.example.model.VoiceCatalog.byId("Vindemiatrix").id)
+        assertEquals("Aoede", com.example.model.VoiceCatalog.byId("Kore").id)
+        assertEquals("Zephyr", com.example.model.VoiceCatalog.byId("Erinome").id)
+        assertEquals("Leda", com.example.model.VoiceCatalog.byId("Gacrux").id)
     }
 
     @Test
-    fun voiceAudioFilterShapesAllTwelvePresetsDistinctlyAndCleanly() {
+    fun voiceAudioFilterShapesAllEightPresetsDistinctlyAndCleanly() {
         val sampleRate = 24_000
         val sampleCount = 2_400
         val pcm = ByteArray(sampleCount * 2)
@@ -260,33 +274,45 @@ class ExampleUnitTest {
             pcm[i * 2] = (s and 0xFF).toByte()
             pcm[i * 2 + 1] = ((s shr 8) and 0xFF).toByte()
         }
-        val wav = java.nio.ByteBuffer.allocate(44 + pcm.size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray(Charsets.US_ASCII))
-            putInt(36 + pcm.size)
-            put("WAVE".toByteArray(Charsets.US_ASCII))
-            put("fmt ".toByteArray(Charsets.US_ASCII))
-            putInt(16)
-            putShort(1.toShort())
-            putShort(1.toShort())
-            putInt(sampleRate)
-            putInt(sampleRate * 2)
-            putShort(2.toShort())
-            putShort(16.toShort())
-            put("data".toByteArray(Charsets.US_ASCII))
-            putInt(pcm.size)
-            put(pcm)
-        }.array()
+        fun buildWav(channels: Int, pcmBytes: ByteArray): ByteArray =
+            java.nio.ByteBuffer.allocate(44 + pcmBytes.size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
+                put("RIFF".toByteArray(Charsets.US_ASCII))
+                putInt(36 + pcmBytes.size)
+                put("WAVE".toByteArray(Charsets.US_ASCII))
+                put("fmt ".toByteArray(Charsets.US_ASCII))
+                putInt(16)
+                putShort(1.toShort())
+                putShort(channels.toShort())
+                putInt(sampleRate)
+                putInt(sampleRate * channels * 2)
+                putShort((channels * 2).toShort())
+                putShort(16.toShort())
+                put("data".toByteArray(Charsets.US_ASCII))
+                putInt(pcmBytes.size)
+                put(pcmBytes)
+            }.array()
+
+        val monoWav = buildWav(channels = 1, pcmBytes = pcm)
+        val stereoPcm = ByteArray(pcm.size * 2)
+        for (i in 0 until sampleCount) {
+            val lo = pcm[i * 2]
+            val hi = pcm[i * 2 + 1]
+            stereoPcm[i * 4] = lo
+            stereoPcm[i * 4 + 1] = hi
+            stereoPcm[i * 4 + 2] = lo
+            stereoPcm[i * 4 + 3] = hi
+        }
+        val stereoWav = buildWav(channels = 2, pcmBytes = stereoPcm)
 
         val hashes = mutableSetOf<Int>()
         for (voice in com.example.model.VoiceCatalog.allVoices) {
-            val processed = com.example.data.ai.VoiceAudioFilter.processWav(wav, voice)
-            assertEquals(wav.size, processed.size)
+            val processed = com.example.data.ai.VoiceAudioFilter.processWav(monoWav, voice)
+            assertEquals(monoWav.size, processed.size)
             assertEquals('R'.code.toByte(), processed[0])
             assertEquals('F'.code.toByte(), processed[3])
             val pcmSlice = processed.copyOfRange(44, processed.size)
             assertTrue("Filtered PCM must remain non-silent for ${voice.id}", pcmSlice.any { it != 0.toByte() })
 
-            // Ensure zero hard clipping (no sample hits full rail ±32767)
             val bb = java.nio.ByteBuffer.wrap(pcmSlice).order(java.nio.ByteOrder.LITTLE_ENDIAN)
             var hitClipRail = false
             while (bb.hasRemaining()) {
@@ -299,13 +325,17 @@ class ExampleUnitTest {
             assertTrue("Audio filter clipped for ${voice.id}", !hitClipRail)
             hashes.add(pcmSlice.contentHashCode())
 
+            val processedStereo = com.example.data.ai.VoiceAudioFilter.processWav(stereoWav, voice)
+            assertEquals(stereoWav.size, processedStereo.size)
+            assertTrue(processedStereo.copyOfRange(44, processedStereo.size).any { it != 0.toByte() })
+
             val streamState = com.example.data.ai.VoiceAudioFilter.StreamingFilterState(sampleRate)
             val chunk1 = com.example.data.ai.VoiceAudioFilter.processPcm24kStreaming(pcm.copyOfRange(0, pcm.size / 2), voice, streamState)
             val chunk2 = com.example.data.ai.VoiceAudioFilter.processPcm24kStreaming(pcm.copyOfRange(pcm.size / 2, pcm.size), voice, streamState)
             assertEquals(pcm.size, chunk1.size + chunk2.size)
             assertTrue(chunk1.any { it != 0.toByte() } && chunk2.any { it != 0.toByte() })
         }
-        assertEquals("Every voice preset must yield distinct acoustic output", 12, hashes.size)
+        assertEquals("Every voice preset must yield distinct acoustic output", 8, hashes.size)
     }
 
     @Test
@@ -330,8 +360,26 @@ class ExampleUnitTest {
                 }
                 badge
             }
-            assertEquals(12, styles.toSet().size)
-            assertEquals(12, badges.toSet().size)
+            assertEquals(8, styles.toSet().size)
+            assertEquals(8, badges.toSet().size)
         }
+    }
+
+    @Test
+    fun systemInstructionsIncludeCurrentDateAndLiveSearchDirectives() {
+        val repo = com.example.data.ai.FirebaseAiRepository(useFirebaseAiLogic = false)
+        val bnPrompt = repo.buildSystemInstruction(com.example.model.UserSettings(language = AppLanguage.BANGLA))
+        val hiPrompt = repo.buildSystemInstruction(com.example.model.UserSettings(language = AppLanguage.HINDI))
+        val enPrompt = repo.buildSystemInstruction(com.example.model.UserSettings(language = AppLanguage.ENGLISH))
+
+        assertTrue(bnPrompt.contains("লাইভ ওয়েব সার্চ") && bnPrompt.contains("বর্তমান তারিখ ও সময়"))
+        assertTrue(hiPrompt.contains("लाइव वेब खोज") && hiPrompt.contains("वर्तमान दिनांक व समय"))
+        assertTrue(enPrompt.contains("Google Search") && enPrompt.contains("Current date/time"))
+
+        val searchService = com.example.data.ai.LiveWebSearchService(useFirebaseAiLogic = false)
+        val blankRes = kotlinx.coroutines.runBlocking {
+            searchService.searchLiveWeb("   ", AppLanguage.BANGLA)
+        }
+        assertTrue(!blankRes.success && blankRes.summary.isNotBlank())
     }
 }

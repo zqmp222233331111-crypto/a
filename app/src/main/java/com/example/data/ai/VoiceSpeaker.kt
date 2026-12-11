@@ -418,24 +418,24 @@ class VoiceSpeaker(
         append(voiceProfile.vocalCharacterPrompt)
         append(", ")
         append(voiceProfile.styleLabel)
-        append(", ")
+        append(", crisp bright young feminine girl voice with zero deep or masculine tone, ")
         append(
             when (persona) {
                 AssistantPersona.MAYA -> "warm and expressive"
                 AssistantPersona.FRIDAY -> "clear and focused"
-                AssistantPersona.VENOM -> "bold and confident"
-                AssistantPersona.JARVIS -> "calm and articulate"
+                AssistantPersona.VENOM -> "playful and expressive"
+                AssistantPersona.JARVIS -> "calm and tender"
             }
         )
         when (companionLevel) {
             CompanionLevel.FRIENDLY ->
-                append(", cheerful real young woman taking natural soft breaths between thoughts, lively warm friendly tone")
+                append(", cheerful real young girl taking natural soft breaths between thoughts, lively warm friendly tone")
             CompanionLevel.ROMANTIC ->
-                append(", deeply warm real girlfriend breathing softly between phrases, smiling shy tone, tender sighs, and noticeably quicker warm breaths in extra romantic moments")
+                append(", deeply sweet young girlfriend breathing softly between phrases, smiling shy tone, tender sighs, and noticeably quicker warm breaths in extra romantic moments")
             CompanionLevel.INTENSE_18_PLUS ->
-                append(", intensely warm close-mic passionate feminine voice with audible soft inhales, frequent heavy warm breaths, tender sighs, and deep intimate feeling")
+                append(", intensely warm close-mic passionate sweet young woman with audible soft inhales, frequent heavy warm breaths, tender sighs, and deep intimate feeling")
             CompanionLevel.CUSTOM ->
-                append(", deeply bold, unrestrained, close-mic real human woman taking audible soft inhales, expressive sighs, and frequent heavy warm breaths in intensely emotional moments")
+                append(", deeply bold, unrestrained, close-mic real living young woman taking audible soft inhales, expressive sighs, and frequent heavy warm breaths in intensely emotional moments")
         }
     }
 
@@ -470,11 +470,10 @@ class VoiceSpeaker(
                             true
                         }
                         prepare()
-                        if (voiceProfile.pitch != 1.0f || voiceProfile.speechRate != 1.0f) {
+                        if (voiceProfile.pitch != 1.0f) {
                             runCatching {
                                 playbackParams = PlaybackParams()
-                                    .setPitch(voiceProfile.pitch.coerceIn(0.95f, 1.06f))
-                                    .setSpeed(voiceProfile.speechRate.coerceIn(0.95f, 1.05f))
+                                    .setPitch(voiceProfile.pitch.coerceIn(1.01f, 1.09f))
                             }
                         }
                         if (!isPlaying) {

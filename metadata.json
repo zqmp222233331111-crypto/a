@@ -1,6 +1,8 @@
 {
   "name": "Maya",
-  "description": "Free multilingual AI voice and chat assistant with personas, companion modes, vision scan, memory, and journal.",
+  "description": "Maya AI personal voice & companion assistant with live bilingual voice calls, screen agent control, and cloud sync.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

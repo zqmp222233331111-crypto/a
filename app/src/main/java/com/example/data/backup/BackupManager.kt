@@ -1,141 +1,53 @@
 package com.example.data.backup
 
-import com.example.data.remote.ChatMessageDoc
-import com.example.data.remote.JournalDoc
-import com.example.data.remote.MayaDataRepository
-import com.example.data.remote.MemoryDoc
-import com.example.data.remote.RuleDoc
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 
 @JsonClass(generateAdapter = true)
-data class MayaBackupPayload(
-    val version: Int = 2,
-    val exportedAt: Long = System.currentTimeMillis(),
-    val memories: List<MemoryBackupItem> = emptyList(),
-    val journals: List<JournalBackupItem> = emptyList(),
-    val rules: List<RuleBackupItem> = emptyList(),
-    val chats: List<ChatBackupItem> = emptyList()
+data class ChatBackupItem(
+    val fromUser: Boolean,
+    val text: String,
+    val timestampMs: Long
 )
 
 @JsonClass(generateAdapter = true)
 data class MemoryBackupItem(
-    val category: String,
-    val content: String,
-    val isPinned: Boolean,
-    val createdAt: Long
+    val title: String,
+    val detail: String,
+    val category: String
 )
 
 @JsonClass(generateAdapter = true)
 data class JournalBackupItem(
     val title: String,
     val content: String,
-    val moodLabel: String,
-    val moodEmoji: String,
-    val moodSubtext: String,
-    val createdAt: Long
+    val mood: String
 )
 
 @JsonClass(generateAdapter = true)
 data class RuleBackupItem(
-    val ruleText: String,
-    val isEnabled: Boolean,
-    val createdAt: Long
+    val title: String,
+    val triggerPhrase: String,
+    val actionSummary: String
 )
 
 @JsonClass(generateAdapter = true)
-data class ChatBackupItem(
-    val role: String,
-    val text: String,
-    val personaId: String,
-    val companionLevelId: String,
-    val timestamp: Long
+data class MayaBackupPayload(
+    val exportedAtMs: Long = System.currentTimeMillis(),
+    val chat: List<ChatBackupItem> = emptyList(),
+    val memories: List<MemoryBackupItem> = emptyList(),
+    val journals: List<JournalBackupItem> = emptyList(),
+    val rules: List<RuleBackupItem> = emptyList()
 )
 
-class BackupManager(private val dataRepo: MayaDataRepository) {
-    private val moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
-
+class BackupManager {
+    private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
     private val adapter = moshi.adapter(MayaBackupPayload::class.java).indent("  ")
 
-    fun exportJson(
-        memories: List<MemoryDoc>,
-        journals: List<JournalDoc>,
-        rules: List<RuleDoc>,
-        chats: List<ChatMessageDoc>
-    ): String {
-        val payload = MayaBackupPayload(
-            memories = memories.map {
-                MemoryBackupItem(
-                    category = it.category,
-                    content = it.content,
-                    isPinned = it.pinned,
-                    createdAt = it.createdAt?.toDate()?.time ?: System.currentTimeMillis()
-                )
-            },
-            journals = journals.map {
-                JournalBackupItem(
-                    title = it.title,
-                    content = it.content,
-                    moodLabel = it.moodLabel,
-                    moodEmoji = it.moodEmoji,
-                    moodSubtext = it.moodSubtext,
-                    createdAt = it.createdAt?.toDate()?.time ?: System.currentTimeMillis()
-                )
-            },
-            rules = rules.map {
-                RuleBackupItem(
-                    ruleText = it.ruleText,
-                    isEnabled = it.enabled,
-                    createdAt = it.createdAt?.toDate()?.time ?: System.currentTimeMillis()
-                )
-            },
-            chats = chats.map {
-                ChatBackupItem(
-                    role = it.role,
-                    text = it.text,
-                    personaId = it.personaId,
-                    companionLevelId = it.companionLevelId,
-                    timestamp = it.createdAt?.toDate()?.time ?: System.currentTimeMillis()
-                )
-            }
-        )
-        return adapter.toJson(payload)
-    }
+    fun exportJson(payload: MayaBackupPayload): String = adapter.toJson(payload)
 
-    suspend fun importJson(userId: String, jsonString: String): Result<Int> {
-        return try {
-            val payload = adapter.fromJson(jsonString)
-                ?: return Result.failure(IllegalArgumentException("Invalid backup file"))
-            var count = 0
-            payload.memories.forEach {
-                if (dataRepo.addMemory(userId, it.category, it.content, it.isPinned).isSuccess) count++
-            }
-            payload.journals.forEach {
-                if (dataRepo.addJournalEntry(userId, it.title, it.content, it.moodLabel, it.moodEmoji, it.moodSubtext).isSuccess) count++
-            }
-            payload.rules.forEach {
-                if (dataRepo.addRule(userId, it.ruleText, it.isEnabled).isSuccess) count++
-            }
-            payload.chats.forEach {
-                if (dataRepo.addChatMessage(
-                        userId = userId,
-                        role = it.role,
-                        text = it.text,
-                        imageUri = null,
-                        personaId = it.personaId,
-                        companionLevelId = it.companionLevelId,
-                        restoredFromBackup = true
-                    ).isSuccess
-                ) {
-                    count++
-                }
-            }
-            Result.success(count)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
-    }
+    fun importJson(json: String): MayaBackupPayload? = runCatching {
+        adapter.fromJson(json)
+    }.getOrNull()
 }

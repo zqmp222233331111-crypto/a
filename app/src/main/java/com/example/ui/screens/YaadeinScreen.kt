@@ -1,327 +1,202 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.example.data.remote.MemoryDoc
-import com.example.model.BuiltInTasks
-import com.example.model.LearnedTask
-import com.example.model.UserSettings
-import com.example.ui.components.FrostedCard
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.MayaGlowCard
 import com.example.ui.i18n.LocalMayaStrings
-import com.example.ui.theme.LocalMayaColors
+import com.example.viewmodel.MayaViewModel
 
 @Composable
-fun YaadeinScreen(
-    settings: UserSettings,
-    memories: List<MemoryDoc>,
-    onToggleAutoMemory: (Boolean) -> Unit,
-    onAddMemory: (String, String) -> Unit,
-    onTogglePin: (MemoryDoc) -> Unit,
-    onDeleteMemory: (String) -> Unit,
-    onRunTaskInChat: (String) -> Unit,
-    onExportBackup: (android.net.Uri) -> Unit,
-    onImportBackup: (android.net.Uri) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val mayaColors = LocalMayaColors.current
+fun YaadeinScreen(viewModel: MayaViewModel) {
     val strings = LocalMayaStrings.current
+    val memories by viewModel.memories.collectAsStateWithLifecycle()
+    val journals by viewModel.journals.collectAsStateWithLifecycle()
+    val rules by viewModel.rules.collectAsStateWithLifecycle()
+    val skills by viewModel.skills.collectAsStateWithLifecycle()
+
+    var selectedTab by remember { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
-    var newMemoryText by remember { mutableStateOf("") }
-    var newMemoryCategory by remember { mutableStateOf("about_me") }
-    var selectedTask by remember { mutableStateOf<LearnedTask?>(null) }
-    var taskTopic by remember { mutableStateOf("") }
+    var titleInput by remember { mutableStateOf("") }
+    var detailInput by remember { mutableStateOf("") }
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri != null) onExportBackup(uri)
-    }
+    val tabs = listOf(strings.memoriesTitle, strings.journalsTitle, strings.rulesTitle, strings.playbooksTitle)
 
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) onImportBackup(uri)
-    }
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(onClick = { showAddDialog = true }) {
+                Icon(Icons.Filled.Add, contentDescription = strings.addMemory)
+            }
+        }
+    ) { pad ->
+        Column(modifier = Modifier.fillMaxSize().padding(pad)) {
+            ScrollableTabRow(selectedTabIndex = selectedTab) {
+                tabs.forEachIndexed { idx, label ->
+                    Tab(
+                        selected = selectedTab == idx,
+                        onClick = { selectedTab = idx },
+                        text = { Text(label) }
+                    )
+                }
+            }
 
-    val aboutMeItems = remember(memories) { memories.filter { it.category == "about_me" } }
-    val otherMemories = remember(memories) { memories.filter { it.category != "about_me" } }
-
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 620.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // About Me
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = strings.aboutMeSection,
-                    style = MaterialTheme.typography.titleLarge
-                )
-                TextButton(
-                    onClick = {
-                        newMemoryCategory = "about_me"
-                        showAddDialog = true
-                    },
-                    modifier = Modifier.testTag("add_about_me_button")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(strings.addMemoryFabDesc)
-                }
-            }
-
-            if (aboutMeItems.isEmpty()) {
-                FrostedCard(cornerRadius = 20.dp) {
-                    Text(
-                        text = strings.noAboutMeHint,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-            } else {
-                aboutMeItems.forEach { item ->
-                    MemoryCard(
-                        item = item,
-                        onTogglePin = { onTogglePin(item) },
-                        onDelete = { onDeleteMemory(item.id) }
-                    )
-                }
-            }
-
-            // Learned tasks
-            Text(
-                text = strings.learnedTasksSection,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-
-            BuiltInTasks.defaultTasks.forEach { task ->
-                FrostedCard(
-                    cornerRadius = 20.dp,
-                    onClick = {
-                        selectedTask = task
-                        taskTopic = ""
-                    },
-                    modifier = Modifier.testTag("task_${task.id}")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = task.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = task.stepsText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                when (selectedTab) {
+                    0 -> items(memories, key = { it.id.ifBlank { it.title } }) { mem ->
+                        MayaGlowCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(mem.title, style = MaterialTheme.typography.titleMedium)
+                                    Text(mem.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (mem.id.isNotBlank()) {
+                                    IconButton(onClick = { viewModel.deleteMemory(mem.id) }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = strings.delete)
+                                    }
+                                }
+                            }
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = strings.runTaskButton,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = strings.runTaskButton,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                    }
+                    1 -> items(journals, key = { it.id.ifBlank { it.title } }) { j ->
+                        MayaGlowCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(j.title, style = MaterialTheme.typography.titleMedium)
+                                    Text(j.content, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (j.id.isNotBlank()) {
+                                    IconButton(onClick = { viewModel.deleteJournal(j.id) }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = strings.delete)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    2 -> items(rules, key = { it.id.ifBlank { it.title } }) { r ->
+                        MayaGlowCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(r.title, style = MaterialTheme.typography.titleMedium)
+                                    Text("${r.triggerPhrase} -> ${r.actionSummary}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (r.id.isNotBlank()) {
+                                    IconButton(onClick = { viewModel.deleteRule(r.id) }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = strings.delete)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    3 -> items(skills, key = { it.id.ifBlank { it.title } }) { sk ->
+                        MayaGlowCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(sk.title, style = MaterialTheme.typography.titleMedium)
+                                    Text(sk.instruction, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (sk.id.isNotBlank()) {
+                                    Switch(
+                                        checked = sk.enabled,
+                                        onCheckedChange = { viewModel.toggleSkill(sk.id, it) }
+                                    )
+                                    IconButton(onClick = { viewModel.deleteSkill(sk.id) }) {
+                                        Icon(Icons.Filled.Delete, contentDescription = strings.delete)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-
-            // Auto-memory toggle + Privacy guarantee
-            FrostedCard(cornerRadius = 20.dp) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.autoMemoryTitle,
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            Text(
-                                text = strings.autoMemorySub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = settings.autoMemoryEnabled,
-                            onCheckedChange = onToggleAutoMemory,
-                            modifier = Modifier.testTag("auto_memory_switch")
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = mayaColors.successAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.memoriesPrivacyRule,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            if (otherMemories.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = strings.memoriesCountLabel(otherMemories.size),
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    TextButton(onClick = {
-                        newMemoryCategory = "preference"
-                        showAddDialog = true
-                    }) {
-                        Text("+ ${strings.addMemoryFabDesc}")
-                    }
-                }
-                otherMemories.forEach { item ->
-                    MemoryCard(
-                        item = item,
-                        onTogglePin = { onTogglePin(item) },
-                        onDelete = { onDeleteMemory(item.id) }
-                    )
-                }
-            }
-
-            // Backup & Restore
-            FrostedCard(cornerRadius = 20.dp) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = strings.backupRestoreTitle,
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = { exportLauncher.launch("maya_backup.json") },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("yaadein_export_button")
-                        ) {
-                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.backupExportButton)
-                        }
-                        OutlinedButton(
-                            onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("yaadein_restore_button")
-                        ) {
-                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.backupImportButton)
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(104.dp))
         }
     }
 
     if (showAddDialog) {
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text(strings.addMemoryDialogTitle) },
+            title = { Text(tabs[selectedTab]) },
             text = {
-                OutlinedTextField(
-                    value = newMemoryText,
-                    onValueChange = { newMemoryText = it },
-                    label = { Text(strings.addMemoryContentLabel) },
-                    minLines = 2
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = titleInput,
+                        onValueChange = { titleInput = it },
+                        label = { Text(strings.titleHint) },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = detailInput,
+                        onValueChange = { detailInput = it },
+                        label = { Text(strings.detailHint) },
+                        minLines = 3
+                    )
+                }
             },
             confirmButton = {
-                Button(onClick = {
-                    onAddMemory(newMemoryCategory, newMemoryText)
-                    newMemoryText = ""
-                    showAddDialog = false
-                }) {
+                TextButton(
+                    onClick = {
+                        when (selectedTab) {
+                            0 -> viewModel.addMemory(titleInput, detailInput, "personal")
+                            1 -> viewModel.addJournal(titleInput, detailInput, "warm")
+                            2 -> viewModel.addRule(titleInput, "when requested", detailInput)
+                            3 -> viewModel.addSkill(titleInput, "Custom", detailInput)
+                        }
+                        titleInput = ""
+                        detailInput = ""
+                        showAddDialog = false
+                    },
+                    enabled = titleInput.isNotBlank() || detailInput.isNotBlank()
+                ) {
                     Text(strings.save)
                 }
             },
@@ -329,70 +204,5 @@ fun YaadeinScreen(
                 TextButton(onClick = { showAddDialog = false }) { Text(strings.cancel) }
             }
         )
-    }
-
-    val activeTask = selectedTask
-    if (activeTask != null) {
-        AlertDialog(
-            onDismissRequest = { selectedTask = null },
-            title = { Text(strings.runTaskDialogTitle(activeTask.title)) },
-            text = {
-                OutlinedTextField(
-                    value = taskTopic,
-                    onValueChange = { taskTopic = it },
-                    label = { Text(strings.runTaskTopicLabel) },
-                    singleLine = false
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val fullPrompt = activeTask.promptTemplate + taskTopic.ifBlank { "a creative everyday example" }
-                    selectedTask = null
-                    onRunTaskInChat(fullPrompt)
-                }) {
-                    Text(strings.runTaskButton)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { selectedTask = null }) { Text(strings.cancel) }
-            }
-        )
-    }
-}
-
-@Composable
-private fun MemoryCard(
-    item: MemoryDoc,
-    onTogglePin: () -> Unit,
-    onDelete: () -> Unit
-) {
-    val strings = LocalMayaStrings.current
-    FrostedCard(cornerRadius = 18.dp) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = item.content,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(onClick = onTogglePin) {
-                Icon(
-                    imageVector = Icons.Default.PushPin,
-                    contentDescription = strings.pinMemoryDesc,
-                    tint = if (item.pinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.DeleteOutline,
-                    contentDescription = strings.deleteMemoryDesc,
-                    tint = MaterialTheme.colorScheme.error
-                )
-            }
-        }
     }
 }

@@ -1,24 +1,10 @@
 rules_version = '2';
-
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Global Safety Net (Default Deny)
+    // Default-deny safety net
     match /{document=**} {
       allow read, write: if false;
-    }
-
-    // --- GLOBAL HELPERS ---
-    function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
     }
 
     function isSignedIn() {
@@ -29,274 +15,183 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
-    function isValidPersona(p) {
-      return p in ['maya', 'friday', 'venom', 'jarvis'];
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
     }
 
-    function isValidCompanionLevel(level) {
-      return level in ['friendly', 'romantic', 'intense_18_plus'];
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
     }
 
-    // --- VALIDATION HELPERS ---
     function isValidUserProfile(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 50 &&
-             data.userGender in ['ladka', 'ladki'] &&
-             data.phoneNumber is string && data.phoneNumber.size() <= 30 &&
-             data.musicApp in ['yt_music', 'spotify', 'youtube'] &&
-             data.favoriteSong is string && data.favoriteSong.size() <= 100 &&
-             data.assistantName is string && data.assistantName.size() >= 1 && data.assistantName.size() <= 40 &&
-             isValidPersona(data.persona) &&
-             data.voiceEngineMode in ['normal', 'agentic'] &&
-             data.selectedVoiceId is string && data.selectedVoiceId.size() >= 1 && data.selectedVoiceId.size() <= 40 &&
-             isValidCompanionLevel(data.companionLevel) &&
-             data.intenseAgeConfirmed is bool &&
-             data.language in ['bangla', 'banglish', 'hinglish', 'hindi', 'english'] &&
-             data.autoMemoryEnabled is bool &&
-             data.batterySaverEnabled is bool &&
-             data.weatherCity is string && data.weatherCity.size() >= 1 && data.weatherCity.size() <= 60 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+      return data.keys().hasAll(['userId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'name', 'gender', 'bio',
+          'assistantName', 'assistantCallName', 'persona',
+          'companionLevel', 'customRelationship', 'customDescription',
+          'activeSubAgent', 'voiceId', 'voicePitch', 'voiceSpeed',
+          'voiceEngineMode', 'preferredMusicApp', 'weatherCity',
+          'language', 'batterySaver', 'biometricLock',
+          'appLockEnabled', 'setupCompleted',
+          'youtubeChannelUrl', 'youtubeChannelId', 'youtubeChannelTitle',
+          'youtubeNiche', 'youtubeOAuthConnected',
+          'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid
+        && (!('name' in data) || isValidString(data.name, 80))
+        && (!('gender' in data) || isValidString(data.gender, 20))
+        && (!('bio' in data) || isValidString(data.bio, 500))
+        && (!('assistantName' in data) || isValidString(data.assistantName, 60))
+        && (!('assistantCallName' in data) || isValidString(data.assistantCallName, 60))
+        && (!('persona' in data) || isValidString(data.persona, 40))
+        && (!('companionLevel' in data) || data.companionLevel in ['assistant', 'friend', 'best_friend', 'romantic', 'youtube_growth', 'custom'])
+        && (!('customRelationship' in data) || isValidString(data.customRelationship, 60))
+        && (!('customDescription' in data) || isValidString(data.customDescription, 1000))
+        && (!('activeSubAgent' in data) || isValidString(data.activeSubAgent, 40))
+        && (!('voiceId' in data) || isValidString(data.voiceId, 40))
+        && (!('voicePitch' in data) || (data.voicePitch is number && data.voicePitch >= 0.5 && data.voicePitch <= 2.0))
+        && (!('voiceSpeed' in data) || (data.voiceSpeed is number && data.voiceSpeed >= 0.5 && data.voiceSpeed <= 2.0))
+        && (!('voiceEngineMode' in data) || isValidString(data.voiceEngineMode, 40))
+        && (!('preferredMusicApp' in data) || isValidString(data.preferredMusicApp, 40))
+        && (!('weatherCity' in data) || isValidString(data.weatherCity, 80))
+        && (!('language' in data) || isValidString(data.language, 10))
+        && (!('batterySaver' in data) || data.batterySaver is bool)
+        && (!('biometricLock' in data) || data.biometricLock is bool)
+        && (!('appLockEnabled' in data) || data.appLockEnabled is bool)
+        && (!('setupCompleted' in data) || data.setupCompleted is bool)
+        && (!('youtubeChannelUrl' in data) || isValidString(data.youtubeChannelUrl, 250))
+        && (!('youtubeChannelId' in data) || isValidString(data.youtubeChannelId, 80))
+        && (!('youtubeChannelTitle' in data) || isValidString(data.youtubeChannelTitle, 120))
+        && (!('youtubeNiche' in data) || isValidString(data.youtubeNiche, 120))
+        && (!('youtubeOAuthConnected' in data) || data.youtubeOAuthConnected is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidChatMessage(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.role in ['user', 'assistant'] &&
-             data.text is string && data.text.size() >= 1 && data.text.size() <= 16000 &&
-             (!('imageUri' in data) || (data.imageUri is string && data.imageUri.size() <= 500)) &&
-             isValidPersona(data.personaId) &&
-             isValidCompanionLevel(data.companionLevelId) &&
-             data.restoredFromBackup is bool &&
-             data.createdAt is timestamp && data.createdAt <= request.time;
+      return data.keys().hasAll(['userId', 'fromUser', 'text', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'fromUser', 'text', 'imageUri', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && data.fromUser is bool
+        && isValidString(data.text, 8000)
+        && (!('imageUri' in data) || isValidString(data.imageUri, 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
-    function isValidMemoryItem(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.category in ['about_me', 'routine', 'preference', 'learned'] &&
-             data.content is string && data.content.size() >= 1 && data.content.size() <= 1000 &&
-             data.pinned is bool &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    function isValidMemory(data) {
+      return data.keys().hasAll(['userId', 'title', 'detail', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'detail', 'category', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isNonEmptyString(data.title, 120)
+        && isNonEmptyString(data.detail, 1000)
+        && (!('category' in data) || isValidString(data.category, 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
-    function isValidJournalEntry(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
-             data.content is string && data.content.size() >= 1 && data.content.size() <= 5000 &&
-             data.moodLabel is string && data.moodLabel.size() >= 1 && data.moodLabel.size() <= 40 &&
-             data.moodEmoji is string && data.moodEmoji.size() >= 1 && data.moodEmoji.size() <= 16 &&
-             data.moodSubtext is string && data.moodSubtext.size() >= 1 && data.moodSubtext.size() <= 60 &&
-             data.createdAt is timestamp && data.createdAt <= request.time;
+    function isValidJournal(data) {
+      return data.keys().hasAll(['userId', 'title', 'content', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'content', 'mood', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isNonEmptyString(data.title, 120)
+        && isNonEmptyString(data.content, 4000)
+        && (!('mood' in data) || isValidString(data.mood, 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
-    function isValidRuleItem(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.ruleText is string && data.ruleText.size() >= 1 && data.ruleText.size() <= 500 &&
-             data.enabled is bool &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    function isValidRule(data) {
+      return data.keys().hasAll(['userId', 'title', 'triggerPhrase', 'actionSummary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'triggerPhrase', 'actionSummary', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isNonEmptyString(data.title, 120)
+        && isNonEmptyString(data.triggerPhrase, 200)
+        && isNonEmptyString(data.actionSummary, 400)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
-    function isValidNotificationItem(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
-             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
-             data.read is bool &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    function isValidSkill(data) {
+      return data.keys().hasAll(['userId', 'title', 'instruction', 'enabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'category', 'instruction', 'enabled', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isNonEmptyString(data.title, 120)
+        && (!('category' in data) || isValidString(data.category, 60))
+        && isNonEmptyString(data.instruction, 1500)
+        && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
-    function isValidSkillItem(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
-             data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
-             data.description is string && data.description.size() <= 400 &&
-             data.promptTemplate is string && data.promptTemplate.size() >= 1 && data.promptTemplate.size() <= 2000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time;
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'appName', 'title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'appName', 'title', 'summary', 'createdAt', 'updatedAt'])
+        && data.userId == request.auth.uid
+        && isValidString(data.appName, 120)
+        && isValidString(data.title, 200)
+        && (!('summary' in data) || isValidString(data.summary, 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
-    // --- USER PROFILE & SETTINGS ---
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
-      allow list: if false;
+      allow get: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId)
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(userId);
 
-      allow create: if isOwner(userId) &&
-                       isValidId(userId) &&
-                       incoming().userId == userId &&
-                       incoming().keys().hasAll([
-                         'userId', 'userName', 'userGender', 'phoneNumber', 'musicApp',
-                         'favoriteSong', 'assistantName', 'persona', 'voiceEngineMode',
-                         'selectedVoiceId', 'companionLevel', 'intenseAgeConfirmed', 'language',
-                         'autoMemoryEnabled', 'batterySaverEnabled', 'weatherCity',
-                         'createdAt', 'updatedAt'
-                       ]) &&
-                       incoming().keys().hasOnly([
-                         'userId', 'userName', 'userGender', 'phoneNumber', 'musicApp',
-                         'favoriteSong', 'assistantName', 'persona', 'voiceEngineMode',
-                         'selectedVoiceId', 'companionLevel', 'intenseAgeConfirmed', 'language',
-                         'autoMemoryEnabled', 'batterySaverEnabled', 'weatherCity',
-                         'createdAt', 'updatedAt'
-                       ]) &&
-                       isValidUserProfile(incoming());
-
-      allow update: if isOwner(userId) &&
-                       isValidId(userId) &&
-                       isValidUserProfile(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly([
-                         'userName', 'userGender', 'phoneNumber', 'musicApp',
-                         'favoriteSong', 'assistantName', 'persona', 'voiceEngineMode',
-                         'selectedVoiceId', 'companionLevel', 'intenseAgeConfirmed', 'language',
-                         'autoMemoryEnabled', 'batterySaverEnabled', 'weatherCity', 'updatedAt'
-                       ]);
-
-      allow delete: if isOwner(userId) && isValidId(userId);
-
-      // --- CHATS SUBCOLLECTION ---
-      match /chats/{chatId} {
-        allow get: if isOwner(userId) && isValidId(chatId);
-        allow list: if isOwner(userId);
-
-        allow create: if isOwner(userId) &&
-                         isValidId(chatId) &&
-                         incoming().userId == userId &&
-                         incoming().keys().hasAll([
-                           'userId', 'role', 'text', 'personaId',
-                           'companionLevelId', 'restoredFromBackup', 'createdAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'role', 'text', 'imageUri', 'personaId',
-                           'companionLevelId', 'restoredFromBackup', 'createdAt'
-                         ]) &&
-                         isValidChatMessage(incoming());
-
-        allow update: if false;
-        allow delete: if isOwner(userId) && isValidId(chatId);
+      match /chat/{messageId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidChatMessage(request.resource.data);
+        allow update: if isOwner(userId)
+          && isValidChatMessage(request.resource.data)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt;
       }
 
-      // --- MEMORIES (YAADEIN) SUBCOLLECTION ---
       match /memories/{memoryId} {
-        allow get: if isOwner(userId) && isValidId(memoryId);
-        allow list: if isOwner(userId);
-
-        allow create: if isOwner(userId) &&
-                         isValidId(memoryId) &&
-                         incoming().userId == userId &&
-                         incoming().keys().hasAll([
-                           'userId', 'category', 'content', 'pinned', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'category', 'content', 'pinned', 'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidMemoryItem(incoming());
-
-        allow update: if isOwner(userId) &&
-                         isValidId(memoryId) &&
-                         isValidMemoryItem(incoming()) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         (
-                           incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt']) ||
-                           incoming().diff(existing()).affectedKeys().hasOnly(['content', 'category', 'updatedAt'])
-                         );
-
-        allow delete: if isOwner(userId) && isValidId(memoryId);
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMemory(request.resource.data);
+        allow update: if isOwner(userId)
+          && isValidMemory(request.resource.data)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt;
       }
 
-      // --- JOURNALS & MOOD SUBCOLLECTION ---
       match /journals/{journalId} {
-        allow get: if isOwner(userId) && isValidId(journalId);
-        allow list: if isOwner(userId);
-
-        allow create: if isOwner(userId) &&
-                         isValidId(journalId) &&
-                         incoming().userId == userId &&
-                         incoming().keys().hasAll([
-                           'userId', 'title', 'content', 'moodLabel', 'moodEmoji', 'moodSubtext', 'createdAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'title', 'content', 'moodLabel', 'moodEmoji', 'moodSubtext', 'createdAt'
-                         ]) &&
-                         isValidJournalEntry(incoming());
-
-        allow update: if false;
-        allow delete: if isOwner(userId) && isValidId(journalId);
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidJournal(request.resource.data);
+        allow update: if isOwner(userId)
+          && isValidJournal(request.resource.data)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt;
       }
 
-      // --- CUSTOM RULES SUBCOLLECTION ---
       match /rules/{ruleId} {
-        allow get: if isOwner(userId) && isValidId(ruleId);
-        allow list: if isOwner(userId);
-
-        allow create: if isOwner(userId) &&
-                         isValidId(ruleId) &&
-                         incoming().userId == userId &&
-                         incoming().keys().hasAll([
-                           'userId', 'ruleText', 'enabled', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'ruleText', 'enabled', 'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidRuleItem(incoming());
-
-        allow update: if isOwner(userId) &&
-                         isValidId(ruleId) &&
-                         isValidRuleItem(incoming()) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         (
-                           incoming().diff(existing()).affectedKeys().hasOnly(['enabled', 'updatedAt']) ||
-                           incoming().diff(existing()).affectedKeys().hasOnly(['ruleText', 'updatedAt'])
-                         );
-
-        allow delete: if isOwner(userId) && isValidId(ruleId);
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidRule(request.resource.data);
+        allow update: if isOwner(userId)
+          && isValidRule(request.resource.data)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt;
       }
 
-      // --- NOTIFICATIONS SUBCOLLECTION ---
-      match /notifications/{notifId} {
-        allow get: if isOwner(userId) && isValidId(notifId);
-        allow list: if isOwner(userId);
-
-        allow create: if isOwner(userId) &&
-                         isValidId(notifId) &&
-                         incoming().userId == userId &&
-                         incoming().keys().hasAll([
-                           'userId', 'title', 'message', 'read', 'createdAt', 'updatedAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'title', 'message', 'read', 'createdAt', 'updatedAt'
-                         ]) &&
-                         isValidNotificationItem(incoming());
-
-        allow update: if isOwner(userId) &&
-                         isValidId(notifId) &&
-                         isValidNotificationItem(incoming()) &&
-                         incoming().userId == existing().userId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
-
-        allow delete: if isOwner(userId) && isValidId(notifId);
-      }
-
-      // --- CUSTOM SKILLS SUBCOLLECTION ---
       match /skills/{skillId} {
-        allow get: if isOwner(userId) && isValidId(skillId);
-        allow list: if isOwner(userId);
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidSkill(request.resource.data);
+        allow update: if isOwner(userId)
+          && isValidSkill(request.resource.data)
+          && request.resource.data.userId == resource.data.userId
+          && request.resource.data.createdAt == resource.data.createdAt;
+      }
 
-        allow create: if isOwner(userId) &&
-                         isValidId(skillId) &&
-                         incoming().userId == userId &&
-                         incoming().keys().hasAll([
-                           'userId', 'title', 'category', 'description', 'promptTemplate', 'createdAt'
-                         ]) &&
-                         incoming().keys().hasOnly([
-                           'userId', 'title', 'category', 'description', 'promptTemplate', 'createdAt'
-                         ]) &&
-                         isValidSkillItem(incoming());
-
-        allow update: if false;
-        allow delete: if isOwner(userId) && isValidId(skillId);
+      match /notifications/{notifId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidNotification(request.resource.data);
       }
     }
   }

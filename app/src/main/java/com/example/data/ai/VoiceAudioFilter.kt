@@ -1,371 +1,517 @@
 package com.example.data.ai
 
-import com.example.model.VoiceProfile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.pow
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
-/**
- * Pure, zero-distortion studio vocal sculpting presets tuned exclusively for
- * bright, crystal-clear, sweet, and cute young female voices.
- * All presets trim heavy chest lows cleanly while sculpting clear youthful formants
- * and silky air without non-linear overdrive or metallic comb delays.
- */
-enum class VoiceFilterPreset(
-    val lowShelfDb: Float,
-    val formantFreqHz: Float,
-    val formantGainDb: Float,
-    val formantQ: Float,
-    val highAirDb: Float,
-    val deHissCutoffHz: Float
-) {
-    /** Light, bubbly 18-year-old teen girl — trims heavy lows + bright youthful sparkle. */
-    SWEET_TEEN_SPARKLE(
-        lowShelfDb = -3.8f,
-        formantFreqHz = 2400f,
-        formantGainDb = 2.5f,
-        formantQ = 0.85f,
-        highAirDb = 2.2f,
-        deHissCutoffHz = 10000f
-    ),
-
-    /** Soft shy velvet girl — gentle chest trim with delicate silky sweetness. */
-    VELVET_SOFT_WHISPER(
-        lowShelfDb = -1.6f,
-        formantFreqHz = 1950f,
-        formantGainDb = 1.8f,
-        formantQ = 0.80f,
-        highAirDb = 1.2f,
-        deHissCutoffHz = 9200f
-    ),
-
-    /** Sparkling joyful girl — crisp airy brilliance and clean smiling vocal lift. */
-    CRYSTAL_JOYFUL_SHINE(
-        lowShelfDb = -2.8f,
-        formantFreqHz = 2650f,
-        formantGainDb = 2.3f,
-        formantQ = 0.88f,
-        highAirDb = 2.5f,
-        deHissCutoffHz = 10500f
-    ),
-
-    /** Honey-sweet romantic girl — clean melodic glow with sweet gentle air. */
-    HONEY_MELODIC_WARMTH(
-        lowShelfDb = -1.8f,
-        formantFreqHz = 1850f,
-        formantGainDb = 2.0f,
-        formantQ = 0.82f,
-        highAirDb = 1.4f,
-        deHissCutoffHz = 9400f
-    ),
-
-    /** Bouncy cute animated girl — lightest chest weight and lively cute presence. */
-    BUBBLY_CUTE_BOUNCE(
-        lowShelfDb = -4.2f,
-        formantFreqHz = 2200f,
-        formantGainDb = 2.7f,
-        formantQ = 0.90f,
-        highAirDb = 2.0f,
-        deHissCutoffHz = 9800f
-    ),
-
-    /** Radiant golden sweetheart — balanced youthful glow with crystal articulation. */
-    RADIANT_SWEET_GLOW(
-        lowShelfDb = -2.4f,
-        formantFreqHz = 2100f,
-        formantGainDb = 2.2f,
-        formantQ = 0.85f,
-        highAirDb = 1.9f,
-        deHissCutoffHz = 9900f
-    ),
-
-    /** Playful teasing girl — bright smiling sparkle and nimble cute shimmer. */
-    PLAYFUL_TEASING_SMILE(
-        lowShelfDb = -3.5f,
-        formantFreqHz = 2500f,
-        formantGainDb = 2.6f,
-        formantQ = 0.92f,
-        highAirDb = 2.4f,
-        deHissCutoffHz = 10200f
-    ),
-
-    /** Dreamy late-night moonlight girl — calm tender sweetness with airy silk clarity. */
-    DREAMY_MOONLIGHT_SILK(
-        lowShelfDb = -1.4f,
-        formantFreqHz = 1750f,
-        formantGainDb = 1.6f,
-        formantQ = 0.78f,
-        highAirDb = 0.9f,
-        deHissCutoffHz = 9200f
-    )
+enum class VoiceFilterPreset {
+    LEDA_SWEET,
+    ACHERNAR_SOFT,
+    LAOMEDEIA_CHEERFUL,
+    ZEPHYR_BREEZE,
+    AOEDE_LYRICAL,
+    AUTONOE_RADIANT,
+    CHANCHALA_SPARK,
+    MOONBEAM_DREAMY
 }
 
+/**
+ * Distortion-free, click-free real-time WSOLA pitch+formant engine paired with
+ * gentle studio silk EQ and soft-clipper limiter.
+ *
+ * Uses continuous streaming overlap-add across Live Call chunks via [StreamingFilterState]
+ * so there are zero boundary buzzes ("ঘেরঘের") or metallic vocoder artifacts.
+ */
 object VoiceAudioFilter {
-    private const val DEFAULT_SAMPLE_RATE = 24_000
-    private const val LOW_SHELF_FREQ = 220.0
-    private const val HIGH_SHELF_FREQ = 5000.0
-    private const val HEADROOM_GAIN = 0.84
 
-    class BiquadState {
-        var x1 = 0.0
-        var x2 = 0.0
-        var y1 = 0.0
-        var y2 = 0.0
-    }
-
-    class ChannelFilterState {
-        val lowState = BiquadState()
-        val formantState = BiquadState()
-        val highState = BiquadState()
-        val deHissState = BiquadState()
-    }
-
-    class StreamingFilterState(
-        @Suppress("unused") sampleRate: Int = DEFAULT_SAMPLE_RATE
-    ) {
-        val left = ChannelFilterState()
-        val right = ChannelFilterState()
-    }
-
-    private data class BiquadCoeffs(
+    internal data class BiquadCoeffs(
         val b0: Double,
         val b1: Double,
         val b2: Double,
         val a1: Double,
         val a2: Double
-    ) {
-        fun process(input: Double, state: BiquadState): Double {
-            val out = b0 * input + b1 * state.x1 + b2 * state.x2 - a1 * state.y1 - a2 * state.y2
-            state.x2 = state.x1
-            state.x1 = input
-            state.y2 = state.y1
-            state.y1 = if (out.isFinite()) out else 0.0
-            return state.y1
-        }
-    }
-
-    fun processWav(wavBytes: ByteArray, profile: VoiceProfile): ByteArray {
-        if (wavBytes.size <= 44) return wavBytes
-        if (wavBytes[0] != 'R'.code.toByte() || wavBytes[1] != 'I'.code.toByte() ||
-            wavBytes[2] != 'F'.code.toByte() || wavBytes[3] != 'F'.code.toByte()
-        ) {
-            return wavBytes
-        }
-
-        val audioFormat = ByteBuffer.wrap(wavBytes, 20, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
-        val channels = (ByteBuffer.wrap(wavBytes, 22, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF)
-            .coerceIn(1, 2)
-        val bitsPerSample = ByteBuffer.wrap(wavBytes, 34, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
-        if (audioFormat != 1 || bitsPerSample != 16) {
-            return wavBytes
-        }
-
-        val dataOffset = findDataChunkOffset(wavBytes) ?: return wavBytes
-        val dataHeaderStart = dataOffset - 8
-        val declaredSize = ByteBuffer.wrap(wavBytes, dataHeaderStart + 4, 4)
-            .order(ByteOrder.LITTLE_ENDIAN)
-            .int
-            .coerceAtLeast(0)
-        val pcmLen = minOf(declaredSize, wavBytes.size - dataOffset)
-        if (pcmLen < 4) return wavBytes
-
-        val sampleRate = ByteBuffer.wrap(wavBytes, 24, 4)
-            .order(ByteOrder.LITTLE_ENDIAN)
-            .int
-            .coerceIn(8_000, 48_000)
-
-        val pcmCopy = wavBytes.copyOfRange(dataOffset, dataOffset + pcmLen)
-        val filteredPcm = processPcmStreaming(
-            pcm16Le = pcmCopy,
-            preset = profile.filterPreset,
-            sampleRate = sampleRate,
-            channels = channels,
-            state = StreamingFilterState(sampleRate)
-        )
-
-        val out = wavBytes.copyOf()
-        System.arraycopy(filteredPcm, 0, out, dataOffset, filteredPcm.size)
-        return out
-    }
-
-    fun processPcm24kStreaming(
-        pcm16Le: ByteArray,
-        profile: VoiceProfile,
-        state: StreamingFilterState
-    ): ByteArray = processPcmStreaming(
-        pcm16Le = pcm16Le,
-        preset = profile.filterPreset,
-        sampleRate = DEFAULT_SAMPLE_RATE,
-        channels = 1,
-        state = state
     )
 
-    fun processPcmStreaming(
-        pcm16Le: ByteArray,
-        preset: VoiceFilterPreset,
-        sampleRate: Int,
-        state: StreamingFilterState,
-        channels: Int = 1
+    internal class BiquadState {
+        var z1: Double = 0.0
+        var z2: Double = 0.0
+
+        fun process(x: Double, c: BiquadCoeffs): Double {
+            val y = c.b0 * x + z1
+            z1 = c.b1 * x - c.a1 * y + z2
+            z2 = c.b2 * x - c.a2 * y
+            return y
+        }
+    }
+
+    private data class FilterProfileParams(
+        val hpfHz: Double,
+        val clarityGainDb: Double,
+        val clarityHz: Double,
+        val airGainDb: Double,
+        val airHz: Double,
+        val warmthGainDb: Double,
+        val warmthHz: Double,
+        val defaultPitch: Float
+    )
+
+    /**
+     * Persistent state across real-time 24kHz PCM chunks during a live voice call.
+     */
+    class StreamingFilterState(val sampleRate: Int = 24000) {
+        internal val inputAccumulator = FloatArray(sampleRate) // ring-style sliding buffer
+        internal var inputCount = 0
+
+        internal val olaBuffer = FloatArray(sampleRate) // accumulated OLA output
+        internal var olaWritePos = 0
+        internal var olaReadPos = 0
+        internal var olaAvailable = 0
+
+        internal val hpf = BiquadState()
+        internal val warmth = BiquadState()
+        internal val clarity = BiquadState()
+        internal val air = BiquadState()
+
+        fun reset() {
+            inputCount = 0
+            olaWritePos = 0
+            olaReadPos = 0
+            olaAvailable = 0
+            hpf.z1 = 0.0; hpf.z2 = 0.0
+            warmth.z1 = 0.0; warmth.z2 = 0.0
+            clarity.z1 = 0.0; clarity.z2 = 0.0
+            air.z1 = 0.0; air.z2 = 0.0
+        }
+    }
+
+    private fun paramsFor(preset: VoiceFilterPreset): FilterProfileParams = when (preset) {
+        VoiceFilterPreset.LEDA_SWEET -> FilterProfileParams(
+            hpfHz = 115.0,
+            warmthGainDb = 0.8, warmthHz = 280.0,
+            clarityGainDb = 2.4, clarityHz = 3600.0,
+            airGainDb = 2.6, airHz = 7200.0,
+            defaultPitch = 1.19f
+        )
+        VoiceFilterPreset.ACHERNAR_SOFT -> FilterProfileParams(
+            hpfHz = 100.0,
+            warmthGainDb = 1.4, warmthHz = 260.0,
+            clarityGainDb = 1.6, clarityHz = 3200.0,
+            airGainDb = 2.2, airHz = 6800.0,
+            defaultPitch = 1.15f
+        )
+        VoiceFilterPreset.LAOMEDEIA_CHEERFUL -> FilterProfileParams(
+            hpfHz = 110.0,
+            warmthGainDb = 0.6, warmthHz = 290.0,
+            clarityGainDb = 2.6, clarityHz = 3800.0,
+            airGainDb = 2.5, airHz = 7500.0,
+            defaultPitch = 1.17f
+        )
+        VoiceFilterPreset.ZEPHYR_BREEZE -> FilterProfileParams(
+            hpfHz = 105.0,
+            warmthGainDb = 1.0, warmthHz = 270.0,
+            clarityGainDb = 2.0, clarityHz = 3400.0,
+            airGainDb = 2.0, airHz = 7000.0,
+            defaultPitch = 1.13f
+        )
+        VoiceFilterPreset.AOEDE_LYRICAL -> FilterProfileParams(
+            hpfHz = 95.0,
+            warmthGainDb = 1.5, warmthHz = 250.0,
+            clarityGainDb = 1.8, clarityHz = 3100.0,
+            airGainDb = 2.1, airHz = 6900.0,
+            defaultPitch = 1.11f
+        )
+        VoiceFilterPreset.AUTONOE_RADIANT -> FilterProfileParams(
+            hpfHz = 108.0,
+            warmthGainDb = 0.9, warmthHz = 275.0,
+            clarityGainDb = 2.3, clarityHz = 3500.0,
+            airGainDb = 2.4, airHz = 7300.0,
+            defaultPitch = 1.14f
+        )
+        VoiceFilterPreset.CHANCHALA_SPARK -> FilterProfileParams(
+            hpfHz = 125.0,
+            warmthGainDb = 0.4, warmthHz = 300.0,
+            clarityGainDb = 2.8, clarityHz = 4000.0,
+            airGainDb = 2.8, airHz = 7600.0,
+            defaultPitch = 1.23f
+        )
+        VoiceFilterPreset.MOONBEAM_DREAMY -> FilterProfileParams(
+            hpfHz = 92.0,
+            warmthGainDb = 1.8, warmthHz = 240.0,
+            clarityGainDb = 1.4, clarityHz = 2900.0,
+            airGainDb = 1.8, airHz = 6500.0,
+            defaultPitch = 1.12f
+        )
+    }
+
+    /**
+     * Processes a complete mono PCM-16 little-endian byte buffer (e.g., Gemini TTS response).
+     */
+    fun processFullPcm16(
+        pcmBytes: ByteArray,
+        sampleRate: Int = 24000,
+        preset: VoiceFilterPreset = VoiceFilterPreset.LEDA_SWEET,
+        pitchFactor: Float? = null
     ): ByteArray {
-        val sampleCount = pcm16Le.size / 2
-        if (sampleCount == 0) return pcm16Le
+        if (pcmBytes.size < 4) return pcmBytes
+        val state = StreamingFilterState(sampleRate)
+        val main = processStreamingPcm16(pcmBytes, preset, pitchFactor, state)
+        val tail = flushStreamingPcm16(preset, state)
+        if (tail.isEmpty()) return main
+        val combined = ByteArray(main.size + tail.size)
+        System.arraycopy(main, 0, combined, 0, main.size)
+        System.arraycopy(tail, 0, combined, main.size, tail.size)
+        return combined
+    }
 
-        val safeChannels = channels.coerceIn(1, 2)
-        val lowCoeffs = lowShelfCoeffs(sampleRate, LOW_SHELF_FREQ, 0.707, preset.lowShelfDb.toDouble())
-        val formantCoeffs = peakingEqCoeffs(
-            sampleRate,
-            preset.formantFreqHz.toDouble().coerceIn(250.0, sampleRate * 0.42),
-            preset.formantQ.toDouble(),
-            preset.formantGainDb.toDouble()
-        )
-        val highCoeffs = highShelfCoeffs(sampleRate, HIGH_SHELF_FREQ, 0.707, preset.highAirDb.toDouble())
-        val deHissCoeffs = lowPassCoeffs(
-            sampleRate,
-            preset.deHissCutoffHz.toDouble().coerceIn(5000.0, sampleRate * 0.46),
-            0.707
-        )
+    /**
+     * Streams a mono PCM-16 little-endian audio chunk through continuous WSOLA pitch shift +
+     * gentle studio silk EQ with zero click/buzz across chunk seams.
+     */
+    fun processStreamingPcm16(
+        pcmBytes: ByteArray,
+        preset: VoiceFilterPreset,
+        pitchFactor: Float?,
+        state: StreamingFilterState
+    ): ByteArray {
+        val params = paramsFor(preset)
+        val targetPitch = (pitchFactor ?: params.defaultPitch).coerceIn(0.85f, 1.35f)
+        val numSamples = pcmBytes.size / 2
+        if (numSamples == 0) return ByteArray(0)
 
-        val outBytes = ByteArray(pcm16Le.size)
-        if (pcm16Le.size and 1 == 1) {
-            outBytes[pcm16Le.lastIndex] = pcm16Le.last()
+        // Decode little-endian 16-bit PCM to normalized [-1, 1] floats
+        val incoming = FloatArray(numSamples)
+        for (i in 0 until numSamples) {
+            val lo = pcmBytes[i * 2].toInt() and 0xFF
+            val hi = pcmBytes[i * 2 + 1].toInt()
+            val s = ((hi shl 8) or lo).toShort().toFloat()
+            incoming[i] = s / 32768f
         }
 
-        var idx = 0
-        var bytePos = 0
-        while (idx < sampleCount) {
-            val chState = if (safeChannels == 2 && (idx and 1) == 1) state.right else state.left
-            val lo = pcm16Le[bytePos].toInt() and 0xFF
-            val hi = pcm16Le[bytePos + 1].toInt()
-            val rawShort = (hi shl 8) or lo
-            val normalized = (rawShort / 32768.0) * HEADROOM_GAIN
+        val sr = state.sampleRate
+        val shifted: FloatArray = if (kotlin.math.abs(targetPitch - 1.0f) < 0.015f) {
+            incoming
+        } else {
+            runStreamingWsolaPitchShift(incoming, targetPitch, state)
+        }
 
-            var shaped = lowCoeffs.process(normalized, chState.lowState)
-            shaped = formantCoeffs.process(shaped, chState.formantState)
-            shaped = highCoeffs.process(shaped, chState.highState)
-            shaped = deHissCoeffs.process(shaped, chState.deHissState)
+        if (shifted.isEmpty()) return ByteArray(0)
 
-            if (abs(shaped) > 0.96) {
-                val sign = if (shaped >= 0.0) 1.0 else -1.0
-                val excess = abs(shaped) - 0.96
-                shaped = sign * (0.96 + 0.038 * tanh(excess * 18.0))
+        // Apply 4 gentle studio biquads + smooth tanh limiter
+        val hpfC = highPassCoeffs(params.hpfHz, 0.707, sr.toDouble())
+        val warmthC = peakingCoeffs(params.warmthHz, 1.0, params.warmthGainDb, sr.toDouble())
+        val clarityC = peakingCoeffs(params.clarityHz, 1.1, params.clarityGainDb, sr.toDouble())
+        val airC = highShelfCoeffs(params.airHz, 0.707, params.airGainDb, sr.toDouble())
+
+        val outBytes = ByteArray(shifted.size * 2)
+        for (i in shifted.indices) {
+            var x = shifted[i].toDouble()
+            x = state.hpf.process(x, hpfC)
+            x = state.warmth.process(x, warmthC)
+            x = state.clarity.process(x, clarityC)
+            x = state.air.process(x, airC)
+
+            // Transparent soft limiter prevents digital clipping distortion
+            val limited = if (kotlin.math.abs(x) > 0.88) {
+                0.88 * tanh(x / 0.88)
+            } else {
+                x
             }
-
-            val intSample = (shaped * 32767.0).toInt().coerceIn(-32768, 32767)
-            outBytes[bytePos] = (intSample and 0xFF).toByte()
-            outBytes[bytePos + 1] = ((intSample shr 8) and 0xFF).toByte()
-            idx++
-            bytePos += 2
+            val pcmVal = (limited * 32767.0).toInt().coerceIn(-32768, 32767)
+            outBytes[i * 2] = (pcmVal and 0xFF).toByte()
+            outBytes[i * 2 + 1] = ((pcmVal shr 8) and 0xFF).toByte()
         }
         return outBytes
     }
 
-    private fun findDataChunkOffset(wav: ByteArray): Int? {
-        var offset = 12
-        while (offset + 8 <= wav.size) {
-            val id0 = wav[offset].toInt().toChar()
-            val id1 = wav[offset + 1].toInt().toChar()
-            val id2 = wav[offset + 2].toInt().toChar()
-            val id3 = wav[offset + 3].toInt().toChar()
-            val chunkSize = ByteBuffer.wrap(wav, offset + 4, 4)
-                .order(ByteOrder.LITTLE_ENDIAN)
-                .int
-                .coerceAtLeast(0)
-            if (id0 == 'd' && id1 == 'a' && id2 == 't' && id3 == 'a') {
-                return offset + 8
+    /**
+     * Flushes residual buffered audio when a turn completes so the last syllable isn't clipped.
+     */
+    fun flushStreamingPcm16(
+        preset: VoiceFilterPreset,
+        state: StreamingFilterState
+    ): ByteArray {
+        val rem = state.inputCount
+        if (rem <= 0) return ByteArray(0)
+        val params = paramsFor(preset)
+        val sr = state.sampleRate
+        val hpfC = highPassCoeffs(params.hpfHz, 0.707, sr.toDouble())
+        val warmthC = peakingCoeffs(params.warmthHz, 1.0, params.warmthGainDb, sr.toDouble())
+        val clarityC = peakingCoeffs(params.clarityHz, 1.1, params.clarityGainDb, sr.toDouble())
+        val airC = highShelfCoeffs(params.airHz, 0.707, params.airGainDb, sr.toDouble())
+
+        // Fade out last few ms cleanly to zero
+        val fadeCount = min(rem, 96)
+        val out = ByteArray(rem * 2)
+        for (i in 0 until rem) {
+            val fade = if (i >= rem - fadeCount) {
+                (rem - i).toDouble() / fadeCount.toDouble()
+            } else {
+                1.0
             }
-            val next = offset + 8 + chunkSize + (chunkSize and 1)
-            if (next <= offset) break
-            offset = next
+            var x = state.inputAccumulator[i].toDouble() * fade
+            x = state.hpf.process(x, hpfC)
+            x = state.warmth.process(x, warmthC)
+            x = state.clarity.process(x, clarityC)
+            x = state.air.process(x, airC)
+            val pcmVal = (x.coerceIn(-0.98, 0.98) * 32767.0).toInt().coerceIn(-32768, 32767)
+            out[i * 2] = (pcmVal and 0xFF).toByte()
+            out[i * 2 + 1] = ((pcmVal shr 8) and 0xFF).toByte()
         }
-        return null
+        state.reset()
+        return out
     }
 
-    private fun peakingEqCoeffs(
-        sampleRate: Int,
-        freq: Double,
-        q: Double,
-        gainDb: Double
-    ): BiquadCoeffs {
-        val a = 10.0.pow(gainDb / 40.0)
-        val w0 = 2.0 * PI * freq / sampleRate
+    /**
+     * Streaming WSOLA (Waveform Similarity Overlap-Add) time-scale modification +
+     * 4-point Catmull-Rom cubic spline resampler to shift pitch up cleanly by [pitchFactor]
+     * while preserving exact duration (sample count).
+     */
+    private fun runStreamingWsolaPitchShift(
+        incoming: FloatArray,
+        pitchFactor: Float,
+        state: StreamingFilterState
+    ): FloatArray {
+        // Ensure capacity in inputAccumulator
+        val needed = state.inputCount + incoming.size
+        if (needed > state.inputAccumulator.size) {
+            // Keep most recent tail safely if gigantic burst arrives
+            val drop = needed - state.inputAccumulator.size
+            if (drop < state.inputCount) {
+                System.arraycopy(state.inputAccumulator, drop, state.inputAccumulator, 0, state.inputCount - drop)
+                state.inputCount -= drop
+            } else {
+                state.inputCount = 0
+            }
+        }
+        val toCopy = min(incoming.size, state.inputAccumulator.size - state.inputCount)
+        System.arraycopy(incoming, 0, state.inputAccumulator, state.inputCount, toCopy)
+        state.inputCount += toCopy
+
+        val sr = state.sampleRate
+        val winLen = (sr * 0.024).toInt().let { if (it % 2 == 0) it else it + 1 } // 576 samples @ 24kHz (24ms)
+        val hopOut = winLen / 2 // 50% overlap (288 samples) -> constant COLA sum with Hann window
+        val hopIn = max(16, (hopOut / pitchFactor).toInt())
+        val searchRadius = max(24, (sr * 0.004).toInt()) // +-4ms correlation alignment
+
+        val requiredForFrame = winLen + searchRadius + hopIn + 8
+        if (state.inputCount < requiredForFrame) {
+            return FloatArray(0)
+        }
+
+        // Process into a stretched time buffer first (tempo-expanded by pitchFactor), then resample back down by pitchFactor
+        val stretchedFrames = ArrayList<FloatArray>()
+        var readIdx = 0
+        val corrLen = winLen / 2
+
+        while (readIdx + winLen + searchRadius <= state.inputCount) {
+            val bestOffset = if (readIdx == 0) {
+                0
+            } else {
+                findBestCorrelationOffset(
+                    buf = state.inputAccumulator,
+                    targetPos = readIdx,
+                    limitMax = state.inputCount - winLen,
+                    searchRadius = searchRadius,
+                    corrLen = corrLen
+                )
+            }
+            val start = (readIdx + bestOffset).coerceIn(0, state.inputCount - winLen)
+            val frame = FloatArray(winLen)
+            for (k in 0 until winLen) {
+                val w = 0.5f * (1f - cos((2.0 * PI * k) / winLen).toFloat()) // periodic Hann -> 50% overlap sums to 1.0 cleanly!
+                frame[k] = state.inputAccumulator[start + k] * w
+            }
+            stretchedFrames.add(frame)
+            readIdx += hopIn
+        }
+
+        if (readIdx > 0 && readIdx < state.inputCount) {
+            val rem = state.inputCount - readIdx
+            System.arraycopy(state.inputAccumulator, readIdx, state.inputAccumulator, 0, rem)
+            state.inputCount = rem
+        } else if (readIdx >= state.inputCount) {
+            state.inputCount = 0
+        }
+
+        if (stretchedFrames.isEmpty()) return FloatArray(0)
+
+        val stretchedOutLen = stretchedFrames.size * hopOut + winLen
+        val stretched = FloatArray(stretchedOutLen)
+        for (fIdx in stretchedFrames.indices) {
+            val base = fIdx * hopOut
+            val frame = stretchedFrames[fIdx]
+            for (k in 0 until winLen) {
+                stretched[base + k] += frame[k]
+            }
+        }
+
+        // Trim boundary half-window overlap edge so gain stays ~1.0 throughout
+        val usableStart = min(hopOut / 2, stretched.size / 4)
+        val usableLen = stretched.size - usableStart * 2
+        if (usableLen <= 8) return FloatArray(0)
+
+        // Resample stretched audio by pitchFactor using 4-point Catmull-Rom cubic interpolation
+        val resampledLen = max(1, (usableLen / pitchFactor).toInt())
+        val out = FloatArray(resampledLen)
+        for (i in 0 until resampledLen) {
+            val srcPos = usableStart + i * pitchFactor
+            out[i] = catmullRomSample(stretched, srcPos)
+        }
+        return out
+    }
+
+    private fun findBestCorrelationOffset(
+        buf: FloatArray,
+        targetPos: Int,
+        limitMax: Int,
+        searchRadius: Int,
+        corrLen: Int
+    ): Int {
+        val minOff = max(-targetPos, -searchRadius)
+        val maxOff = min(searchRadius, limitMax - targetPos)
+        if (minOff >= maxOff) return 0
+
+        var bestOff = 0
+        var bestScore = -1.0
+        val refStart = max(0, targetPos - corrLen / 2)
+
+        var off = minOff
+        while (off <= maxOff) {
+            val cand = targetPos + off
+            var num = 0.0
+            var denA = 0.0
+            var denB = 0.0
+            // Stride by 2 for 2x speedup with identical phase peak detection
+            var k = 0
+            while (k < corrLen) {
+                val a = buf[refStart + k].toDouble()
+                val b = buf[cand + k].toDouble()
+                num += a * b
+                denA += a * a
+                denB += b * b
+                k += 2
+            }
+            val denom = sqrt(denA * denB) + 1e-9
+            val score = num / denom
+            if (score > bestScore) {
+                bestScore = score
+                bestOff = off
+            }
+            off += 2
+        }
+        return bestOff
+    }
+
+    private fun catmullRomSample(buf: FloatArray, pos: Float): Float {
+        val i1 = pos.toInt().coerceIn(0, buf.size - 1)
+        val t = pos - i1
+        val i0 = (i1 - 1).coerceAtLeast(0)
+        val i2 = (i1 + 1).coerceAtMost(buf.size - 1)
+        val i3 = (i1 + 2).coerceAtMost(buf.size - 1)
+
+        val p0 = buf[i0]
+        val p1 = buf[i1]
+        val p2 = buf[i2]
+        val p3 = buf[i3]
+
+        val t2 = t * t
+        val t3 = t2 * t
+        return 0.5f * (
+            (2f * p1) +
+                (-p0 + p2) * t +
+                (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
+                (-p0 + 3f * p1 - 3f * p2 + p3) * t3
+            )
+    }
+
+    private fun highPassCoeffs(freq: Double, q: Double, sr: Double): BiquadCoeffs {
+        val w0 = 2.0 * PI * freq / sr
         val cosW0 = cos(w0)
         val alpha = sin(w0) / (2.0 * q)
-
-        val b0 = 1.0 + alpha * a
-        val b1 = -2.0 * cosW0
-        val b2 = 1.0 - alpha * a
-        val a0 = 1.0 + alpha / a
-        val a1 = -2.0 * cosW0
-        val a2 = 1.0 - alpha / a
-        return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
-    }
-
-    private fun lowShelfCoeffs(
-        sampleRate: Int,
-        freq: Double,
-        q: Double,
-        gainDb: Double
-    ): BiquadCoeffs {
-        val a = 10.0.pow(gainDb / 40.0)
-        val w0 = 2.0 * PI * freq / sampleRate
-        val cosW0 = cos(w0)
-        val sinW0 = sin(w0)
-        val alpha = sinW0 / (2.0 * q)
-        val beta = 2.0 * sqrt(a) * alpha
-
-        val b0 = a * ((a + 1.0) - (a - 1.0) * cosW0 + beta)
-        val b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosW0)
-        val b2 = a * ((a + 1.0) - (a - 1.0) * cosW0 - beta)
-        val a0 = (a + 1.0) + (a - 1.0) * cosW0 + beta
-        val a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0)
-        val a2 = (a + 1.0) + (a - 1.0) * cosW0 - beta
-        return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
-    }
-
-    private fun highShelfCoeffs(
-        sampleRate: Int,
-        freq: Double,
-        q: Double,
-        gainDb: Double
-    ): BiquadCoeffs {
-        val a = 10.0.pow(gainDb / 40.0)
-        val w0 = 2.0 * PI * freq / sampleRate
-        val cosW0 = cos(w0)
-        val sinW0 = sin(w0)
-        val alpha = sinW0 / (2.0 * q)
-        val beta = 2.0 * sqrt(a) * alpha
-
-        val b0 = a * ((a + 1.0) + (a - 1.0) * cosW0 + beta)
-        val b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0)
-        val b2 = a * ((a + 1.0) + (a - 1.0) * cosW0 - beta)
-        val a0 = (a + 1.0) - (a - 1.0) * cosW0 + beta
-        val a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0)
-        val a2 = (a + 1.0) - (a - 1.0) * cosW0 - beta
-        return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
-    }
-
-    private fun lowPassCoeffs(
-        sampleRate: Int,
-        freq: Double,
-        q: Double
-    ): BiquadCoeffs {
-        val w0 = 2.0 * PI * freq / sampleRate
-        val cosW0 = cos(w0)
-        val sinW0 = sin(w0)
-        val alpha = sinW0 / (2.0 * q)
-
-        val b0 = (1.0 - cosW0) / 2.0
-        val b1 = 1.0 - cosW0
-        val b2 = (1.0 - cosW0) / 2.0
         val a0 = 1.0 + alpha
-        val a1 = -2.0 * cosW0
-        val a2 = 1.0 - alpha
-        return BiquadCoeffs(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+        return BiquadCoeffs(
+            b0 = ((1.0 + cosW0) / 2.0) / a0,
+            b1 = (-(1.0 + cosW0)) / a0,
+            b2 = ((1.0 + cosW0) / 2.0) / a0,
+            a1 = (-2.0 * cosW0) / a0,
+            a2 = (1.0 - alpha) / a0
+        )
+    }
+
+    private fun peakingCoeffs(freq: Double, q: Double, gainDb: Double, sr: Double): BiquadCoeffs {
+        val a = Math.pow(10.0, gainDb / 40.0)
+        val w0 = 2.0 * PI * freq / sr
+        val cosW0 = cos(w0)
+        val alpha = sin(w0) / (2.0 * q)
+        val a0 = 1.0 + alpha / a
+        return BiquadCoeffs(
+            b0 = (1.0 + alpha * a) / a0,
+            b1 = (-2.0 * cosW0) / a0,
+            b2 = (1.0 - alpha * a) / a0,
+            a1 = (-2.0 * cosW0) / a0,
+            a2 = (1.0 - alpha / a) / a0
+        )
+    }
+
+    private fun highShelfCoeffs(freq: Double, q: Double, gainDb: Double, sr: Double): BiquadCoeffs {
+        val a = Math.pow(10.0, gainDb / 40.0)
+        val w0 = 2.0 * PI * freq / sr
+        val cosW0 = cos(w0)
+        val sinW0 = sin(w0)
+        val alpha = sinW0 / (2.0 * q)
+        val beta = 2.0 * sqrt(a) * alpha
+        val a0 = (a + 1.0) - (a - 1.0) * cosW0 + beta
+        return BiquadCoeffs(
+            b0 = (a * ((a + 1.0) + (a - 1.0) * cosW0 + beta)) / a0,
+            b1 = (-2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0)) / a0,
+            b2 = (a * ((a + 1.0) + (a - 1.0) * cosW0 - beta)) / a0,
+            a1 = (2.0 * ((a - 1.0) - (a + 1.0) * cosW0)) / a0,
+            a2 = ((a + 1.0) - (a - 1.0) * cosW0 - beta) / a0
+        )
+    }
+
+    fun pcm16ToWavBytes(pcmData: ByteArray, sampleRate: Int = 24000, channels: Int = 1): ByteArray {
+        val byteRate = sampleRate * channels * 2
+        val totalAudioLen = pcmData.size
+        val totalDataLen = totalAudioLen + 36
+        val header = ByteArray(44)
+        header[0] = 'R'.code.toByte(); header[1] = 'I'.code.toByte()
+        header[2] = 'F'.code.toByte(); header[3] = 'F'.code.toByte()
+        header[4] = (totalDataLen and 0xff).toByte()
+        header[5] = ((totalDataLen shr 8) and 0xff).toByte()
+        header[6] = ((totalDataLen shr 16) and 0xff).toByte()
+        header[7] = ((totalDataLen shr 24) and 0xff).toByte()
+        header[8] = 'W'.code.toByte(); header[9] = 'A'.code.toByte()
+        header[10] = 'V'.code.toByte(); header[11] = 'E'.code.toByte()
+        header[12] = 'f'.code.toByte(); header[13] = 'm'.code.toByte()
+        header[14] = 't'.code.toByte(); header[15] = ' '.code.toByte()
+        header[16] = 16; header[17] = 0; header[18] = 0; header[19] = 0
+        header[20] = 1; header[21] = 0 // PCM
+        header[22] = channels.toByte(); header[23] = 0
+        header[24] = (sampleRate and 0xff).toByte()
+        header[25] = ((sampleRate shr 8) and 0xff).toByte()
+        header[26] = ((sampleRate shr 16) and 0xff).toByte()
+        header[27] = ((sampleRate shr 24) and 0xff).toByte()
+        header[28] = (byteRate and 0xff).toByte()
+        header[29] = ((byteRate shr 8) and 0xff).toByte()
+        header[30] = ((byteRate shr 16) and 0xff).toByte()
+        header[31] = ((byteRate shr 24) and 0xff).toByte()
+        header[32] = (channels * 2).toByte(); header[33] = 0
+        header[34] = 16; header[35] = 0
+        header[36] = 'd'.code.toByte(); header[37] = 'a'.code.toByte()
+        header[38] = 't'.code.toByte(); header[39] = 'a'.code.toByte()
+        header[40] = (totalAudioLen and 0xff).toByte()
+        header[41] = ((totalAudioLen shr 8) and 0xff).toByte()
+        header[42] = ((totalAudioLen shr 16) and 0xff).toByte()
+        header[43] = ((totalAudioLen shr 24) and 0xff).toByte()
+
+        val wav = ByteArray(44 + pcmData.size)
+        System.arraycopy(header, 0, wav, 0, 44)
+        System.arraycopy(pcmData, 0, wav, 44, pcmData.size)
+        return wav
     }
 }

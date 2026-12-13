@@ -1,5 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Maya</string>
-    <string name="accessibility_service_description">Allows Maya to read visible screen text, tap controls, and navigate your phone when you ask during voice commands.</string>
-    <string name="notification_listener_label">Maya Notification Reader</string>
+    <string name="maya_accessibility_service_desc">Allows Maya to tap, scroll, type, press back, open settings, and clear app caches on your screen when you ask.</string>
+    <string name="maya_notification_service_label">Maya Notification Reader</string>
 </resources>

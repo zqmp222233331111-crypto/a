@@ -4,15 +4,7 @@ import android.content.Context
 import com.example.R
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
-import com.example.model.AppLanguage
-import com.example.model.AssistantPersona
-import com.example.model.CompanionLevel
-import com.example.model.MusicAppChoice
-import com.example.model.UserGender
-import com.example.model.VoiceEngineMode
 import com.google.firebase.Firebase
-import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -23,236 +15,174 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
-class FirestoreRepository(
-    private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
-) : MayaDataRepository {
+class FirestoreRepository(private val db: FirebaseFirestore) {
+
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         )
     )
 
-    private fun requireSignedInOwner(expectedUserId: String): String {
-        val uid = auth.currentUser?.uid
+    private fun requireUserId(): String =
+        Firebase.auth.currentUser?.uid?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
-        check(uid == expectedUserId) { "Signed-in user mismatch; refusing cross-user access." }
-        return uid
-    }
 
-    private fun handleStreamError(error: Throwable, op: OperationType, path: String, expectedUid: String): Throwable {
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) {
-            return error
+    private fun <T> observeUserSubcollection(
+        collection: String,
+        clazz: Class<T>,
+        orderByCreatedDesc: Boolean = true,
+        limitCount: Long = 100L
+    ): Flow<List<T>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/$collection"
+        var query: Query = db.collection("users").document(uid).collection(collection)
+        if (orderByCreatedDesc) {
+            query = query.orderBy("createdAt", Query.Direction.DESCENDING)
         }
-        val exceptionToLog = firestoreError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == expectedUid) {
-            handleFirestoreError(exceptionToLog, op, path)
-        }
-        return firestoreError ?: error
-    }
+        query = query.limit(limitCount)
 
-    override fun observeProfile(userId: String): Flow<UserProfileDoc?> =
-        db.collection("users").document(userId)
-            .snapshots()
-            .map { snap ->
-                if (snap.exists()) {
-                    snap.toObject(UserProfileDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                } else {
-                    null
+        emitAll(
+            query.snapshots()
+                .map { snap ->
+                    snap.toObjects(clazz, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
-            }
-            .catch { e ->
-                val unwrapped = handleStreamError(e, OperationType.GET, "users/$userId", userId)
-                if (unwrapped is CancellationException) throw unwrapped
-                throw unwrapped
-            }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    val toLog = fsErr ?: (error as? Exception)
+                    if (toLog != null && Firebase.auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
 
-    override fun observeChats(userId: String): Flow<List<ChatMessageDoc>> =
-        db.collection("users").document(userId).collection("chats")
-            .orderBy("createdAt", Query.Direction.ASCENDING)
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(ChatMessageDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedBy { it.createdAt ?: Timestamp(0, 0) }
-            }
-            .catch { e ->
-                val unwrapped = handleStreamError(e, OperationType.LIST, "users/$userId/chats", userId)
-                if (unwrapped is CancellationException) throw unwrapped
-                throw unwrapped
-            }
+    fun observeProfile(): Flow<UserProfileDoc?> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(UserProfileDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    val toLog = fsErr ?: (error as? Exception)
+                    if (toLog != null && Firebase.auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
 
-    override fun observeMemories(userId: String): Flow<List<MemoryDoc>> =
-        db.collection("users").document(userId).collection("memories")
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(MemoryDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedWith(
-                        compareByDescending<MemoryDoc> { it.pinned }
-                            .thenByDescending { it.createdAt ?: Timestamp(0, 0) }
-                    )
-            }
-            .catch { e ->
-                val unwrapped = handleStreamError(e, OperationType.LIST, "users/$userId/memories", userId)
-                if (unwrapped is CancellationException) throw unwrapped
-                throw unwrapped
-            }
+    fun observeChat(): Flow<List<ChatMessageDoc>> =
+        observeUserSubcollection("chat", ChatMessageDoc::class.java, orderByCreatedDesc = true, limitCount = 120L)
+            .map { it.reversed() }
 
-    override fun observeJournals(userId: String): Flow<List<JournalDoc>> =
-        db.collection("users").document(userId).collection("journals")
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(JournalDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-            }
-            .catch { e ->
-                val unwrapped = handleStreamError(e, OperationType.LIST, "users/$userId/journals", userId)
-                if (unwrapped is CancellationException) throw unwrapped
-                throw unwrapped
-            }
+    fun observeMemories(): Flow<List<MemoryDoc>> =
+        observeUserSubcollection("memories", MemoryDoc::class.java)
 
-    override fun observeRules(userId: String): Flow<List<RuleDoc>> =
-        db.collection("users").document(userId).collection("rules")
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(RuleDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-            }
-            .catch { e ->
-                val unwrapped = handleStreamError(e, OperationType.LIST, "users/$userId/rules", userId)
-                if (unwrapped is CancellationException) throw unwrapped
-                throw unwrapped
-            }
+    fun observeJournals(): Flow<List<JournalDoc>> =
+        observeUserSubcollection("journals", JournalDoc::class.java)
 
-    override fun observeNotifications(userId: String): Flow<List<NotificationDoc>> =
-        db.collection("users").document(userId).collection("notifications")
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(NotificationDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-            }
-            .catch { e ->
-                val unwrapped = handleStreamError(e, OperationType.LIST, "users/$userId/notifications", userId)
-                if (unwrapped is CancellationException) throw unwrapped
-                throw unwrapped
-            }
+    fun observeRules(): Flow<List<RuleDoc>> =
+        observeUserSubcollection("rules", RuleDoc::class.java)
 
-    override suspend fun ensureInitialUserData(userId: String, displayName: String?): Result<Unit> {
-        val profilePath = "users/$userId"
+    fun observeSkills(): Flow<List<SkillDoc>> =
+        observeUserSubcollection("skills", SkillDoc::class.java)
+
+    fun observeNotifications(): Flow<List<NotificationDoc>> =
+        observeUserSubcollection("notifications", NotificationDoc::class.java, limitCount = 50L)
+
+    suspend fun saveUserProfile(doc: UserProfileDoc): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}"
         return try {
-            val uid = requireSignedInOwner(userId)
-            val userRef = db.collection("users").document(uid)
-            val existingProfile = userRef.get().await()
-            if (!existingProfile.exists()) {
-                val safeName = displayName?.trim()?.take(50).orEmpty().ifBlank { "Friend" }
-                val profilePayload = mapOf(
-                    "userId" to uid,
-                    "userName" to safeName,
-                    "userGender" to UserGender.LADKA.id,
-                    "phoneNumber" to "",
-                    "musicApp" to MusicAppChoice.YT_MUSIC.id,
-                    "favoriteSong" to "Kesariya",
-                    "assistantName" to "Maya",
-                    "persona" to AssistantPersona.MAYA.id,
-                    "voiceEngineMode" to VoiceEngineMode.AGENTIC.id,
-                    "selectedVoiceId" to "Leda",
-                    "companionLevel" to CompanionLevel.FRIENDLY.id,
-                    "intenseAgeConfirmed" to false,
-                    "language" to AppLanguage.BANGLA.id,
-                    "autoMemoryEnabled" to true,
-                    "batterySaverEnabled" to false,
-                    "weatherCity" to "Dhaka",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                userRef.set(profilePayload).await()
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid)
+            path = ref.path
+            val existing = ref.get().await()
+            val validCompanion = if (doc.companionLevel in setOf("assistant", "friend", "best_friend", "romantic", "youtube_growth", "custom")) {
+                doc.companionLevel
+            } else "friend"
 
-                val rulesColl = userRef.collection("rules")
-                if (rulesColl.limit(1).get().await().isEmpty) {
-                    addRule(uid, "পাসওয়ার্ড, OTP, PIN বা কার্ড নম্বর কখনো সংরক্ষণ করবে না।")
-                    addRule(uid, "সবসময় আন্তরিক, স্বাভাবিক ও সম্মানজনক ভাষায় কথা বলবে।")
-                }
-
-                val journalColl = userRef.collection("journals")
-                if (journalColl.limit(1).get().await().isEmpty) {
-                    addJournalEntry(
-                        userId = uid,
-                        title = "প্রথম নোট",
-                        content = "আজ মায়ার সাথে যাত্রা শুরু হলো — লাইভ Gemini AI ও ক্লাউড সিঙ্ক সম্পূর্ণ ফ্রি এবং আনলকড।",
-                        moodLabel = "আনন্দিত",
-                        moodEmoji = "💖",
-                        moodSubtext = "সব দারুণ"
-                    )
-                }
-
-                val notifColl = userRef.collection("notifications")
-                if (notifColl.limit(1).get().await().isEmpty) {
-                    addNotification(
-                        userId = uid,
-                        title = "মায়া লাইভ Gemini ও ক্লাউড প্রস্তুত",
-                        message = "সব পার্সোনা (Maya, Friday, Venom, Jarvis), ১৩টি Gemini কণ্ঠস্বর ও ক্লাউড সিঙ্ক সম্পূর্ণ সক্রিয় আছে।"
-                    )
-                }
+            val mutablePayload = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "name" to doc.name.take(80),
+                "gender" to doc.gender.take(20),
+                "bio" to doc.bio.take(500),
+                "assistantName" to doc.assistantName.ifBlank { "মায়া" }.take(60),
+                "assistantCallName" to doc.assistantCallName.ifBlank { "বন্ধু" }.take(60),
+                "persona" to doc.persona.take(40),
+                "companionLevel" to validCompanion,
+                "customRelationship" to doc.customRelationship.take(60),
+                "customDescription" to doc.customDescription.take(1000),
+                "activeSubAgent" to doc.activeSubAgent.take(40),
+                "voiceId" to doc.voiceId.take(40),
+                "voicePitch" to doc.voicePitch.coerceIn(0.7, 1.5),
+                "voiceSpeed" to doc.voiceSpeed.coerceIn(0.7, 1.5),
+                "voiceEngineMode" to doc.voiceEngineMode.take(40),
+                "preferredMusicApp" to doc.preferredMusicApp.take(40),
+                "weatherCity" to doc.weatherCity.ifBlank { "Dhaka" }.take(80),
+                "language" to doc.language.take(10),
+                "batterySaver" to doc.batterySaver,
+                "biometricLock" to doc.biometricLock,
+                "appLockEnabled" to doc.appLockEnabled,
+                "setupCompleted" to doc.setupCompleted,
+                "youtubeChannelUrl" to doc.youtubeChannelUrl.take(250),
+                "youtubeChannelId" to doc.youtubeChannelId.take(80),
+                "youtubeChannelTitle" to doc.youtubeChannelTitle.take(120),
+                "youtubeNiche" to doc.youtubeNiche.take(120),
+                "youtubeOAuthConnected" to doc.youtubeOAuthConnected,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (existing.exists()) {
+                // Partial update excludes immutable userId/createdAt from diff
+                mutablePayload.remove("userId")
+                ref.update(mutablePayload).await()
+            } else {
+                mutablePayload["createdAt"] = FieldValue.serverTimestamp()
+                ref.set(mutablePayload).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, profilePath)
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
 
-    override suspend fun updateProfileFields(userId: String, updates: Map<String, Any>): Result<Unit> {
-        val path = "users/$userId"
+    suspend fun addChatMessage(fromUser: Boolean, text: String, imageUri: String = ""): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}/chat"
         return try {
-            val uid = requireSignedInOwner(userId)
-            val payload = updates.toMutableMap().apply {
-                put("updatedAt", FieldValue.serverTimestamp())
-            }
-            db.collection("users").document(uid).update(payload).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun addChatMessage(
-        userId: String,
-        role: String,
-        text: String,
-        imageUri: String?,
-        personaId: String,
-        companionLevelId: String,
-        restoredFromBackup: Boolean
-    ): Result<String> {
-        var path = "users/$userId/chats"
-        return try {
-            val uid = requireSignedInOwner(userId)
-            val cleanText = text.trim().take(16000)
-            require(cleanText.isNotEmpty()) { "Message text must not be blank" }
-            val docRef = db.collection("users").document(uid).collection("chats").document()
-            path = docRef.path
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid).collection("chat").document()
+            path = ref.path
             val payload = mapOf(
                 "userId" to uid,
-                "role" to role,
-                "text" to cleanText,
-                "imageUri" to imageUri?.take(500),
-                "personaId" to personaId,
-                "companionLevelId" to companionLevelId,
-                "restoredFromBackup" to restoredFromBackup,
-                "createdAt" to FieldValue.serverTimestamp()
-            ).filterValues { it != null } as Map<String, Any>
-            docRef.set(payload).await()
-            Result.success(docRef.id)
+                "fromUser" to fromUser,
+                "text" to text.take(8000),
+                "imageUri" to imageUri.take(500),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -261,11 +191,12 @@ class FirestoreRepository(
         }
     }
 
-    override suspend fun clearChatMessages(userId: String): Result<Unit> {
-        val path = "users/$userId/chats"
+    suspend fun clearChatHistory(): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}/chat"
         return try {
-            val uid = requireSignedInOwner(userId)
-            val docs = db.collection("users").document(uid).collection("chats").get().await()
+            val uid = requireUserId()
+            val col = db.collection("users").document(uid).collection("chat")
+            val docs = col.get().await()
             val batch = db.batch()
             docs.documents.forEach { batch.delete(it.reference) }
             batch.commit().await()
@@ -278,30 +209,25 @@ class FirestoreRepository(
         }
     }
 
-    override suspend fun addMemory(
-        userId: String,
-        category: String,
-        content: String,
-        pinned: Boolean
-    ): Result<String> {
-        var path = "users/$userId/memories"
+    suspend fun addMemory(title: String, detail: String, category: String): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}/memories"
         return try {
-            val uid = requireSignedInOwner(userId)
-            val cleanContent = content.trim().take(1000)
-            require(cleanContent.isNotEmpty()) { "Memory content cannot be blank" }
-            val safeCategory = if (category in setOf("about_me", "routine", "preference", "learned")) category else "about_me"
-            val docRef = db.collection("users").document(uid).collection("memories").document()
-            path = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "category" to safeCategory,
-                "content" to cleanContent,
-                "pinned" to pinned,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
-            Result.success(docRef.id)
+            val uid = requireUserId()
+            val cleanTitle = title.trim().ifBlank { "স্মৃতি" }.take(120)
+            val cleanDetail = detail.trim().ifBlank { cleanTitle }.take(1000)
+            val ref = db.collection("users").document(uid).collection("memories").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "title" to cleanTitle,
+                    "detail" to cleanDetail,
+                    "category" to category.ifBlank { "personal" }.take(40),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -310,65 +236,25 @@ class FirestoreRepository(
         }
     }
 
-    override suspend fun toggleMemoryPin(userId: String, memoryId: String, newPinned: Boolean): Result<Unit> {
-        val path = "users/$userId/memories/$memoryId"
+    suspend fun addJournal(title: String, content: String, mood: String): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}/journals"
         return try {
-            val uid = requireSignedInOwner(userId)
-            require(memoryId.isNotBlank())
-            db.collection("users").document(uid).collection("memories").document(memoryId)
-                .update(mapOf("pinned" to newPinned, "updatedAt" to FieldValue.serverTimestamp()))
-                .await()
+            val uid = requireUserId()
+            val cleanTitle = title.trim().ifBlank { "ডায়েরি" }.take(120)
+            val cleanContent = content.trim().ifBlank { cleanTitle }.take(4000)
+            val ref = db.collection("users").document(uid).collection("journals").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "title" to cleanTitle,
+                    "content" to cleanContent,
+                    "mood" to mood.ifBlank { "calm" }.take(40),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun deleteMemory(userId: String, memoryId: String): Result<Unit> {
-        val path = "users/$userId/memories/$memoryId"
-        return try {
-            val uid = requireSignedInOwner(userId)
-            require(memoryId.isNotBlank())
-            db.collection("users").document(uid).collection("memories").document(memoryId)
-                .delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun addJournalEntry(
-        userId: String,
-        title: String,
-        content: String,
-        moodLabel: String,
-        moodEmoji: String,
-        moodSubtext: String
-    ): Result<String> {
-        var path = "users/$userId/journals"
-        return try {
-            val uid = requireSignedInOwner(userId)
-            val safeTitle = title.trim().ifBlank { "Mood Check-in" }.take(120)
-            val safeContent = content.trim().ifBlank { "Mood update: $moodLabel" }.take(5000)
-            val docRef = db.collection("users").document(uid).collection("journals").document()
-            path = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "title" to safeTitle,
-                "content" to safeContent,
-                "moodLabel" to moodLabel.trim().ifBlank { "Khush" }.take(40),
-                "moodEmoji" to moodEmoji.trim().ifBlank { "😊" }.take(16),
-                "moodSubtext" to moodSubtext.trim().ifBlank { "Sab badhiya" }.take(60),
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
-            Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -377,39 +263,23 @@ class FirestoreRepository(
         }
     }
 
-    override suspend fun deleteJournalEntry(userId: String, journalId: String): Result<Unit> {
-        val path = "users/$userId/journals/$journalId"
+    suspend fun addRule(title: String, triggerPhrase: String, actionSummary: String): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}/rules"
         return try {
-            val uid = requireSignedInOwner(userId)
-            require(journalId.isNotBlank())
-            db.collection("users").document(uid).collection("journals").document(journalId)
-                .delete().await()
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid).collection("rules").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "title" to title.trim().ifBlank { "নিয়ম" }.take(120),
+                    "triggerPhrase" to triggerPhrase.trim().ifBlank { "always" }.take(200),
+                    "actionSummary" to actionSummary.trim().ifBlank { "custom" }.take(400),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun addRule(userId: String, ruleText: String, enabled: Boolean): Result<String> {
-        var path = "users/$userId/rules"
-        return try {
-            val uid = requireSignedInOwner(userId)
-            val cleanRule = ruleText.trim().take(500)
-            require(cleanRule.isNotEmpty())
-            val docRef = db.collection("users").document(uid).collection("rules").document()
-            path = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "ruleText" to cleanRule,
-                "enabled" to enabled,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
-            Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -418,55 +288,24 @@ class FirestoreRepository(
         }
     }
 
-    override suspend fun toggleRule(userId: String, ruleId: String, newEnabled: Boolean): Result<Unit> {
-        val path = "users/$userId/rules/$ruleId"
+    suspend fun addSkill(title: String, category: String, instruction: String): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}/skills"
         return try {
-            val uid = requireSignedInOwner(userId)
-            require(ruleId.isNotBlank())
-            db.collection("users").document(uid).collection("rules").document(ruleId)
-                .update(mapOf("enabled" to newEnabled, "updatedAt" to FieldValue.serverTimestamp()))
-                .await()
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid).collection("skills").document()
+            path = ref.path
+            ref.set(
+                mapOf(
+                    "userId" to uid,
+                    "title" to title.trim().ifBlank { "প্লেবুক" }.take(120),
+                    "category" to category.trim().ifBlank { "Custom" }.take(60),
+                    "instruction" to instruction.trim().ifBlank { title }.take(1500),
+                    "enabled" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
             Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun deleteRule(userId: String, ruleId: String): Result<Unit> {
-        val path = "users/$userId/rules/$ruleId"
-        return try {
-            val uid = requireSignedInOwner(userId)
-            require(ruleId.isNotBlank())
-            db.collection("users").document(uid).collection("rules").document(ruleId)
-                .delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun addNotification(userId: String, title: String, message: String): Result<String> {
-        var path = "users/$userId/notifications"
-        return try {
-            val uid = requireSignedInOwner(userId)
-            val docRef = db.collection("users").document(uid).collection("notifications").document()
-            path = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "title" to title.trim().take(120),
-                "message" to message.trim().take(1000),
-                "read" to false,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
-            Result.success(docRef.id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -475,88 +314,36 @@ class FirestoreRepository(
         }
     }
 
-    override suspend fun markAllNotificationsRead(userId: String): Result<Unit> {
-        val path = "users/$userId/notifications"
+    suspend fun toggleSkill(skillId: String, enabled: Boolean): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}/skills/$skillId"
         return try {
-            val uid = requireSignedInOwner(userId)
-            val unread = db.collection("users").document(uid).collection("notifications")
-                .whereEqualTo("read", false)
-                .get()
-                .await()
-            if (!unread.isEmpty) {
-                val batch = db.batch()
-                unread.documents.forEach { doc ->
-                    batch.update(
-                        doc.reference,
-                        mapOf("read" to true, "updatedAt" to FieldValue.serverTimestamp())
-                    )
-                }
-                batch.commit().await()
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
-            Result.failure(e)
-        }
-    }
-
-    override fun observeSkills(userId: String): Flow<List<SkillDoc>> =
-        db.collection("users").document(userId).collection("skills")
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(SkillDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-            }
-            .catch { e ->
-                val unwrapped = handleStreamError(e, OperationType.LIST, "users/$userId/skills", userId)
-                if (unwrapped is CancellationException) throw unwrapped
-                throw unwrapped
-            }
-
-    override suspend fun addSkill(
-        userId: String,
-        title: String,
-        category: String,
-        description: String,
-        promptTemplate: String
-    ): Result<String> {
-        var path = "users/$userId/skills"
-        return try {
-            val uid = requireSignedInOwner(userId)
-            val cleanTitle = title.trim().take(100)
-            val cleanPrompt = promptTemplate.trim().take(2000)
-            require(cleanTitle.isNotEmpty() && cleanPrompt.isNotEmpty()) {
-                "Skill title and prompt template must not be blank"
-            }
-            val docRef = db.collection("users").document(uid).collection("skills").document()
-            path = docRef.path
-            val payload = mapOf(
-                "userId" to uid,
-                "title" to cleanTitle,
-                "category" to category.trim().ifBlank { "Custom" }.take(40),
-                "description" to description.trim().take(400),
-                "promptTemplate" to cleanPrompt,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-            docRef.set(payload).await()
-            Result.success(docRef.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    override suspend fun deleteSkill(userId: String, skillId: String): Result<Unit> {
-        val path = "users/$userId/skills/$skillId"
-        return try {
-            val uid = requireSignedInOwner(userId)
+            val uid = requireUserId()
             require(skillId.isNotBlank())
-            db.collection("users").document(uid).collection("skills").document(skillId)
-                .delete().await()
+            val ref = db.collection("users").document(uid).collection("skills").document(skillId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "enabled" to enabled,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDocument(collection: String, docId: String): Result<Unit> {
+        var path = "users/${Firebase.auth.currentUser?.uid ?: "unauth"}/$collection/$docId"
+        return try {
+            val uid = requireUserId()
+            require(docId.isNotBlank())
+            val ref = db.collection("users").document(uid).collection(collection).document(docId)
+            path = ref.path
+            ref.delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -566,4 +353,3 @@ class FirestoreRepository(
         }
     }
 }
-

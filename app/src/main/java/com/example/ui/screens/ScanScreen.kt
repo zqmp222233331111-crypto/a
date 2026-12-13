@@ -6,11 +6,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,20 +18,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material3.AssistChip
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
@@ -49,235 +45,158 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import coil.compose.AsyncImage
-import com.example.model.UserSettings
-import com.example.ui.components.FirebaseAiNoticeBanner
-import com.example.ui.components.FrostedCard
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.rememberAsyncImagePainter
+import com.example.ui.components.MayaGlowCard
 import com.example.ui.i18n.LocalMayaStrings
-import com.example.viewmodel.ToolUiState
+import com.example.viewmodel.MayaViewModel
 import java.io.File
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ScanScreen(
-    settings: UserSettings,
-    scanState: ToolUiState,
-    onAnalyzeScan: (String, Uri?) -> Unit,
-    modifier: Modifier = Modifier
-) {
+fun ScanScreen(viewModel: MayaViewModel) {
     val context = LocalContext.current
     val strings = LocalMayaStrings.current
+    val scanResult by viewModel.scanResult.collectAsStateWithLifecycle()
+
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
-    var tempCameraUri by remember { mutableStateOf<Uri?>(null) }
-    var promptText by remember(strings.scanPresetExplain) { mutableStateOf(strings.scanPresetExplain) }
-    var permissionMessage by remember { mutableStateOf<String?>(null) }
+    var tempCameraFile by remember { mutableStateOf<File?>(null) }
+    var question by remember { mutableStateOf("") }
 
     val galleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
-            selectedUri = uri
-            permissionMessage = null
-        }
+        if (uri != null) selectedUri = uri
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { success ->
-        if (success && tempCameraUri != null) {
-            selectedUri = tempCameraUri
-            permissionMessage = null
+        ActivityResultContracts.TakePicture()
+    ) { ok ->
+        if (ok) {
+            tempCameraFile?.let { file ->
+                selectedUri = Uri.fromFile(file)
+            }
+        } else {
+            tempCameraFile?.delete()
+            tempCameraFile = null
         }
     }
 
-    fun launchCameraCapture() {
-        val file = File(context.cacheDir, "scan_${System.currentTimeMillis()}.jpg")
+    fun launchCamera() {
+        val file = File.createTempFile("scan_", ".jpg", context.cacheDir)
+        tempCameraFile = file
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        tempCameraUri = uri
         cameraLauncher.launch(uri)
     }
 
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+    val camPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            launchCameraCapture()
-        } else {
-            permissionMessage = strings.scanCamPermissionDenied
-        }
+        if (granted) launchCamera()
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 620.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            FirebaseAiNoticeBanner(compact = true)
+        item {
+            Text(text = strings.scanTitle, style = MaterialTheme.typography.headlineSmall)
+        }
 
-            FrostedCard(cornerRadius = 24.dp) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                            PackageManager.PERMISSION_GRANTED
+                        ) {
+                            launchCamera()
+                        } else {
+                            camPermLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("scan_take_photo")
                 ) {
-                    if (selectedUri != null) {
-                        AsyncImage(
-                            model = selectedUri,
-                            contentDescription = strings.scanSelectedImageDesc,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(210.dp)
-                                .clip(RoundedCornerShape(16.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.QrCodeScanner,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = strings.scanHeaderTitle,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = strings.scanHeaderSub,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Icon(Icons.Filled.CameraAlt, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.takePhoto)
+                }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                FilledTonalButton(
+                    onClick = {
+                        galleryLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier.weight(1f).height(48.dp).testTag("scan_pick_gallery")
+                ) {
+                    Icon(Icons.Filled.PhotoLibrary, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.pickFromGallery)
+                }
+            }
+        }
 
+        selectedUri?.let { uri ->
+            item {
+                MayaGlowCard {
+                    Image(
+                        painter = rememberAsyncImagePainter(uri),
+                        contentDescription = strings.scanTitle,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        OutlinedTextField(
+                            value = question,
+                            onValueChange = { question = it },
+                            placeholder = { Text(strings.askAboutImage) },
+                            modifier = Modifier.weight(1f)
+                        )
                         Button(
                             onClick = {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.CAMERA
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) launchCameraCapture()
-                                else cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                val prompt = question.ifBlank { "Analyze and explain this photo clearly." }
+                                viewModel.analyzeScanImage(uri, prompt)
                             },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("scan_camera_button")
+                            enabled = !scanResult.isLoading,
+                            modifier = Modifier.height(54.dp).testTag("scan_analyze_button")
                         ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.scanCameraButton)
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                galleryLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("scan_gallery_button")
-                        ) {
-                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.scanGalleryButton)
+                            if (scanResult.isLoading) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.Send, contentDescription = strings.send)
+                            }
                         }
                     }
+                }
+            }
+        }
 
-                    if (permissionMessage != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
+        if (scanResult.output.isNotBlank() || !scanResult.error.isNullOrBlank()) {
+            item {
+                MayaGlowCard {
+                    if (!scanResult.error.isNullOrBlank()) {
                         Text(
-                            text = permissionMessage!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            text = scanResult.error.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyLarge
                         )
+                    } else {
+                        Text(text = scanResult.output, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.height(8.dp))
+                        FilledTonalButton(onClick = { viewModel.speakText(scanResult.output) }) {
+                            Icon(Icons.Filled.VolumeUp, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.speakReply)
+                        }
                     }
                 }
             }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    strings.scanPresetExplain,
-                    strings.scanPresetSummarize,
-                    strings.scanPresetSolve
-                ).forEach { preset ->
-                    AssistChip(
-                        onClick = { promptText = preset },
-                        label = { Text(preset) }
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = promptText,
-                onValueChange = { promptText = it },
-                label = { Text(strings.scanPromptLabel) },
-                shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Button(
-                onClick = { onAnalyzeScan(promptText, selectedUri) },
-                enabled = selectedUri != null && scanState !is ToolUiState.Loading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("scan_analyze_button")
-            ) {
-                Text(strings.scanResultHeader(settings.assistantName))
-            }
-
-            when (scanState) {
-                is ToolUiState.Loading -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(strings.scanLoading(settings.assistantName))
-                    }
-                }
-                is ToolUiState.Streaming -> {
-                    FrostedCard(cornerRadius = 20.dp) {
-                        Text(
-                            text = scanState.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-                is ToolUiState.Success -> {
-                    FrostedCard(cornerRadius = 20.dp) {
-                        Text(
-                            text = scanState.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(16.dp)
-                        )
-                    }
-                }
-                is ToolUiState.Error -> {
-                    Text(
-                        text = scanState.message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                ToolUiState.Idle -> Unit
-            }
-
-            Spacer(modifier = Modifier.height(104.dp))
         }
     }
 }

@@ -1,42 +1,30 @@
 package com.example.service
 
-import com.example.model.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-data class OverlayOrbState(
-    val liveActive: Boolean = false,
-    val isAppInForeground: Boolean = true,
-    val isModelSpeaking: Boolean = false,
-    val isMuted: Boolean = false,
-    val isScreenShareOn: Boolean = false,
-    val isSpeakerOn: Boolean = true,
-    val assistantName: String = "Maya",
-    val language: AppLanguage = AppLanguage.BANGLA
-)
+enum class OverlayOrbState {
+    HIDDEN,
+    LISTENING,
+    THINKING,
+    SPEAKING
+}
 
 object MayaLiveOverlayBridge {
-    private val _state = MutableStateFlow(OverlayOrbState())
-    val state: StateFlow<OverlayOrbState> = _state.asStateFlow()
+    private val _orbState = MutableStateFlow(OverlayOrbState.HIDDEN)
+    val orbState: StateFlow<OverlayOrbState> = _orbState.asStateFlow()
 
-    @Volatile
-    var onToggleMute: (() -> Unit)? = null
+    private val _statusText = MutableStateFlow("")
+    val statusText: StateFlow<String> = _statusText.asStateFlow()
 
-    @Volatile
-    var onToggleScreenShare: (() -> Unit)? = null
-
-    @Volatile
-    var onToggleSpeakerPrivate: (() -> Unit)? = null
-
-    @Volatile
-    var onEndCall: (() -> Unit)? = null
-
-    fun update(transform: (OverlayOrbState) -> OverlayOrbState) {
-        _state.value = transform(_state.value)
+    fun update(state: OverlayOrbState, caption: String = "") {
+        _orbState.value = state
+        _statusText.value = caption
     }
 
-    fun reset() {
-        _state.value = OverlayOrbState(isAppInForeground = _state.value.isAppInForeground)
+    fun hide() {
+        _orbState.value = OverlayOrbState.HIDDEN
+        _statusText.value = ""
     }
 }

@@ -1,25 +1,32 @@
 package com.example.viewmodel
 
-import android.content.Context
-import android.content.Intent
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.CreationExtras
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.R
-import com.example.data.ai.AiRepository
 import com.example.data.ai.AiStreamEvent
 import com.example.data.ai.FirebaseAiRepository
 import com.example.data.ai.GeminiLiveCallManager
 import com.example.data.ai.LiveCallUiState
+import com.example.data.ai.LiveWebSearchService
+import com.example.data.ai.MayaToolExecutor
+import com.example.data.ai.RestChatTurn
+import com.example.data.ai.VoiceAudioFilter
 import com.example.data.ai.VoiceSpeaker
 import com.example.data.backup.BackupManager
+import com.example.data.backup.ChatBackupItem
+import com.example.data.backup.JournalBackupItem
+import com.example.data.backup.MayaBackupPayload
+import com.example.data.backup.MemoryBackupItem
+import com.example.data.backup.RuleBackupItem
 import com.example.data.connectors.ConnectorsRepository
 import com.example.data.connectors.GitHubRepoSummary
+import com.example.data.device.CacheCleanerProgress
 import com.example.data.device.DeviceActionResult
 import com.example.data.device.PhoneController
 import com.example.data.local.LocalMayaRepository
@@ -29,12 +36,14 @@ import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.JournalDoc
 import com.example.data.remote.MayaDataRepository
 import com.example.data.remote.MemoryDoc
-import com.example.data.remote.NotificationDoc
 import com.example.data.remote.RuleDoc
 import com.example.data.remote.SkillDoc
 import com.example.data.weather.WeatherRepository
+import com.example.data.youtube.YouTubeStudioRepository
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
+import com.example.model.BuiltInPlaybooks
+import com.example.model.BuiltInTasks
 import com.example.model.CompanionLevel
 import com.example.model.MusicAppChoice
 import com.example.model.SubAgentRole
@@ -42,978 +51,793 @@ import com.example.model.UserGender
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
 import com.example.model.VoiceEngineMode
-import com.example.model.VoiceProfile
 import com.example.model.WeatherSummary
-import com.example.ui.i18n.mayaStringsFor
-import com.google.firebase.FirebaseApp
-import com.google.firebase.firestore.FirebaseFirestore
+import com.example.model.YouTubeChannelInsight
+import com.example.service.CapturedNotification
+import com.example.service.MayaNotificationListenerService
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.util.concurrent.TimeUnit
+import java.io.File
 
-private const val VM_TAG = "MayaViewModel"
-
-sealed interface ToolUiState {
-    data object Idle : ToolUiState
-    data object Loading : ToolUiState
-    data class Streaming(val text: String) : ToolUiState
-    data class Success(val text: String) : ToolUiState
-    data class Error(val message: String) : ToolUiState
-}
+data class ToolUiState(
+    val isLoading: Boolean = false,
+    val output: String = "",
+    val error: String? = null
+)
 
 class MayaViewModel(
-    private val appContext: Context,
-    private val currentUserId: String,
-    private val initialDisplayName: String?,
-    private val firestoreRepo: MayaDataRepository,
-    private val prefsRepo: UserPreferencesRepository,
-    private val weatherRepo: WeatherRepository,
-    val aiRepository: AiRepository,
-    private val voiceSpeaker: VoiceSpeaker,
-    private val useFirebaseAiLogic: Boolean = true
-) : ViewModel() {
+    application: Application,
+    @Suppress("unused") private val accountUid: String
+) : AndroidViewModel(application) {
 
-    private val backupManager = BackupManager(firestoreRepo)
-    private val phoneController = PhoneController(appContext)
-    private val connectorsRepo = ConnectorsRepository()
-    private val liveCallManager = GeminiLiveCallManager(appContext, phoneController, useFirebaseAiLogic)
-    private val keyVerifyClient = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .build()
+    companion object {
+        private const val TAG = "MayaViewModel"
 
-    private val _hasLoadedPrefs = MutableStateFlow(false)
-    val hasLoadedPrefs: StateFlow<Boolean> = _hasLoadedPrefs.asStateFlow()
-
-    private fun <T> unwrapFirestoreError(error: Throwable): Throwable {
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) {
-            throw error
-        }
-        return firestoreError ?: error
+        fun factory(application: Application, uid: String): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return MayaViewModel(application, uid) as T
+                }
+            }
     }
 
-    val settings: StateFlow<UserSettings> = combine(
-        firestoreRepo.observeProfile(currentUserId).catch { err ->
-            val root = unwrapFirestoreError<Any>(err)
-            Log.w(VM_TAG, "Error observing profile", root)
-            emit(null)
-        },
-        prefsRepo.settingsFlow.onEach { _hasLoadedPrefs.value = true }
-    ) { remoteProfile, localPrefs ->
-        remoteProfile?.toUserSettings(
-            appLockEnabled = localPrefs.appLockEnabled,
-            appLockPin = localPrefs.appLockPin,
-            biometricLockEnabled = localPrefs.biometricLockEnabled,
-            activeSubAgentId = localPrefs.activeSubAgentId,
-            darkThemeOverride = localPrefs.darkThemeOverride,
-            geminiApiKey = localPrefs.geminiApiKey
-        )?.copy(
-            setupCompleted = localPrefs.setupCompleted,
-            customRelationship = remoteProfile.customRelationship.ifBlank { localPrefs.customRelationship },
-            customDescription = remoteProfile.customDescription.ifBlank { localPrefs.customDescription }
-        ) ?: localPrefs
-    }.onEach { phoneController.language = it.language }
+    private val context = application.applicationContext
+    private val prefsRepo = UserPreferencesRepository(context)
+    private val firestoreRepo = FirestoreRepository(context)
+    private val localRepo = LocalMayaRepository(context)
+    private val dataRepo = MayaDataRepository(firestoreRepo, localRepo)
+    private val weatherRepo = WeatherRepository()
+    private val liveSearchService = LiveWebSearchService(weatherRepo)
+    private val youTubeRepo = YouTubeStudioRepository(liveSearchService)
+    val phoneController = PhoneController(context)
+    private val toolExecutor = MayaToolExecutor(weatherRepo, liveSearchService, phoneController, youTubeRepo)
+    private val aiRepo = FirebaseAiRepository(toolExecutor = toolExecutor)
+    val voiceSpeaker = VoiceSpeaker(context)
+    val liveCallManager = GeminiLiveCallManager(context, toolExecutor)
+    private val backupManager = BackupManager()
+    private val connectorsRepo = ConnectorsRepository()
+
+    val settings: StateFlow<UserSettings> = prefsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
 
-    val chatMessages: StateFlow<List<ChatMessageDoc>> = firestoreRepo.observeChats(currentUserId)
-        .catch { err ->
-            val root = unwrapFirestoreError<Any>(err)
-            Log.w(VM_TAG, "Error observing chats", root)
-            _statusMessage.value = root.localizedMessage ?: "Failed to load chats"
-            emit(emptyList())
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    private val _firestoreError = MutableStateFlow<String?>(null)
+    val firestoreError: StateFlow<String?> = _firestoreError.asStateFlow()
 
-    val memories: StateFlow<List<MemoryDoc>> = firestoreRepo.observeMemories(currentUserId)
+    val chatMessages: StateFlow<List<ChatMessageDoc>> = dataRepo.observeChat()
         .catch { err ->
-            val root = unwrapFirestoreError<Any>(err)
-            Log.w(VM_TAG, "Error observing memories", root)
-            emit(emptyList())
+            unwrapFirestoreFlowError(err, "chat")
+            emit(
+                localRepo.snapshot.value.chat.map {
+                    ChatMessageDoc(id = it.id, fromUser = it.fromUser, text = it.text, imageUri = it.imageUri)
+                }
+            )
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val journalEntries: StateFlow<List<JournalDoc>> = firestoreRepo.observeJournals(currentUserId)
+    val memories: StateFlow<List<MemoryDoc>> = dataRepo.observeMemories()
         .catch { err ->
-            val root = unwrapFirestoreError<Any>(err)
-            Log.w(VM_TAG, "Error observing journals", root)
-            emit(emptyList())
+            unwrapFirestoreFlowError(err, "memories")
+            emit(localRepo.snapshot.value.memories.map { MemoryDoc(id = it.id, title = it.title, detail = it.detail, category = it.category) })
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val rules: StateFlow<List<RuleDoc>> = firestoreRepo.observeRules(currentUserId)
+    val journals: StateFlow<List<JournalDoc>> = dataRepo.observeJournals()
         .catch { err ->
-            val root = unwrapFirestoreError<Any>(err)
-            Log.w(VM_TAG, "Error observing rules", root)
-            emit(emptyList())
+            unwrapFirestoreFlowError(err, "journals")
+            emit(localRepo.snapshot.value.journals.map { JournalDoc(id = it.id, title = it.title, content = it.content, mood = it.mood) })
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val notifications: StateFlow<List<NotificationDoc>> = firestoreRepo.observeNotifications(currentUserId)
+    val rules: StateFlow<List<RuleDoc>> = dataRepo.observeRules()
         .catch { err ->
-            val root = unwrapFirestoreError<Any>(err)
-            Log.w(VM_TAG, "Error observing notifications", root)
-            emit(emptyList())
+            unwrapFirestoreFlowError(err, "rules")
+            emit(localRepo.snapshot.value.rules.map { RuleDoc(id = it.id, title = it.title, triggerPhrase = it.triggerPhrase, actionSummary = it.actionSummary) })
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val skills: StateFlow<List<SkillDoc>> = firestoreRepo.observeSkills(currentUserId)
+    val skills: StateFlow<List<SkillDoc>> = dataRepo.observeSkills()
         .catch { err ->
-            val root = unwrapFirestoreError<Any>(err)
-            Log.w(VM_TAG, "Error observing skills", root)
-            emit(emptyList())
+            unwrapFirestoreFlowError(err, "skills")
+            emit(localRepo.snapshot.value.skills.map { SkillDoc(id = it.id, title = it.title, category = it.category, instruction = it.instruction, enabled = it.enabled) })
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val isSpeaking: StateFlow<Boolean> = voiceSpeaker.isSpeaking
     val liveCallState: StateFlow<LiveCallUiState> = liveCallManager.uiState
+    val isSpeaking: StateFlow<Boolean> = voiceSpeaker.isSpeaking
+    val cacheProgress: StateFlow<CacheCleanerProgress> = phoneController.cacheProgress
+    val capturedNotifications: StateFlow<List<CapturedNotification>> = MayaNotificationListenerService.notifications
 
-    private val _weather = MutableStateFlow(WeatherSummary(isLoading = true))
-    val weather: StateFlow<WeatherSummary> = _weather.asStateFlow()
+    private val _isChatSending = MutableStateFlow(false)
+    val isChatSending: StateFlow<Boolean> = _isChatSending.asStateFlow()
 
-    private val _streamingChatText = MutableStateFlow<String?>(null)
-    val streamingChatText: StateFlow<String?> = _streamingChatText.asStateFlow()
+    private val _streamingReply = MutableStateFlow("")
+    val streamingReply: StateFlow<String> = _streamingReply.asStateFlow()
 
-    private val _isChatGenerating = MutableStateFlow(false)
-    val isChatGenerating: StateFlow<Boolean> = _isChatGenerating.asStateFlow()
+    private val _chatError = MutableStateFlow<String?>(null)
+    val chatError: StateFlow<String?> = _chatError.asStateFlow()
 
-    private val _scanState = MutableStateFlow<ToolUiState>(ToolUiState.Idle)
-    val scanState: StateFlow<ToolUiState> = _scanState.asStateFlow()
+    private val _weather = MutableStateFlow<WeatherSummary?>(null)
+    val weather: StateFlow<WeatherSummary?> = _weather.asStateFlow()
 
-    private val _codingState = MutableStateFlow<ToolUiState>(ToolUiState.Idle)
-    val codingState: StateFlow<ToolUiState> = _codingState.asStateFlow()
+    private val _weatherLoading = MutableStateFlow(false)
+    val weatherLoading: StateFlow<Boolean> = _weatherLoading.asStateFlow()
 
-    private val _gameState = MutableStateFlow<ToolUiState>(ToolUiState.Idle)
-    val gameState: StateFlow<ToolUiState> = _gameState.asStateFlow()
-
-    private val _toolOutputState = MutableStateFlow<ToolUiState>(ToolUiState.Idle)
-    val toolOutputState: StateFlow<ToolUiState> = _toolOutputState.asStateFlow()
-
-    private val _emailDraftState = MutableStateFlow<ToolUiState>(ToolUiState.Idle)
-    val emailDraftState: StateFlow<ToolUiState> = _emailDraftState.asStateFlow()
+    private val _toolUiState = MutableStateFlow(ToolUiState())
+    val toolUiState: StateFlow<ToolUiState> = _toolUiState.asStateFlow()
 
     private val _githubRepos = MutableStateFlow<List<GitHubRepoSummary>>(emptyList())
     val githubRepos: StateFlow<List<GitHubRepoSummary>> = _githubRepos.asStateFlow()
 
-    private val _isFetchingRepos = MutableStateFlow(false)
-    val isFetchingRepos: StateFlow<Boolean> = _isFetchingRepos.asStateFlow()
+    private val _scanResult = MutableStateFlow(ToolUiState())
+    val scanResult: StateFlow<ToolUiState> = _scanResult.asStateFlow()
 
-    private val _isUnlocked = MutableStateFlow(true)
-    val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
-    private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+    private val _youTubeInsight = MutableStateFlow<YouTubeChannelInsight?>(null)
+    val youTubeInsight: StateFlow<YouTubeChannelInsight?> = _youTubeInsight.asStateFlow()
 
-    private val _selectedImageUriForChat = MutableStateFlow<String?>(null)
-    val selectedImageUriForChat: StateFlow<String?> = _selectedImageUriForChat.asStateFlow()
+    private val _youTubeAuditState = MutableStateFlow(ToolUiState())
+    val youTubeAuditState: StateFlow<ToolUiState> = _youTubeAuditState.asStateFlow()
+
+    private var chatJob: Job? = null
+    private var toolJob: Job? = null
+    private var scanJob: Job? = null
+    private var youtubeJob: Job? = null
 
     init {
-        viewModelScope.launch {
-            val local = prefsRepo.settingsFlow.first()
-            _hasLoadedPrefs.value = true
-            _isUnlocked.value = !local.appLockEnabled || local.appLockPin.isBlank()
-            firestoreRepo.ensureInitialUserData(currentUserId, initialDisplayName)
-                .onFailure { err ->
-                    _statusMessage.value = err.localizedMessage ?: "Cloud profile initialization failed."
-                }
-            refreshWeather(settings.value.weatherCity)
-        }
+        cleanupOldScanCache()
+        syncRemoteProfileToPrefs()
+        refreshWeather()
     }
 
-    suspend fun verifyAndSaveGeminiApiKey(rawKey: String): Result<String> {
-        val lang = settings.value.language
-        val strings = mayaStringsFor(lang)
-        val cleanKey = rawKey.trim()
-        if (cleanKey.length < 20) {
-            return Result.failure(IllegalArgumentException(strings.setupInvalidKeyError))
-        }
-        return withContext(Dispatchers.IO) {
-            try {
-                val request = Request.Builder()
-                    .url("https://generativelanguage.googleapis.com/v1beta/models?key=$cleanKey")
-                    .get()
-                    .build()
-                keyVerifyClient.newCall(request).execute().use { resp ->
-                    if (resp.isSuccessful || resp.code == 429) {
-                        prefsRepo.setGeminiApiKey(cleanKey)
-                        Result.success(cleanKey)
-                    } else if (resp.code in listOf(400, 401, 403)) {
-                        Result.failure(
-                            IllegalArgumentException("${strings.setupInvalidKeyError} (${resp.code})")
+    private fun unwrapFirestoreFlowError(error: Throwable, tag: String) {
+        val fsErr = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (fsErr == null && error is CancellationException) throw error
+        val msg = fsErr?.localizedMessage ?: error.localizedMessage
+        Log.e(TAG, "Firestore stream error ($tag): $msg", error)
+        _firestoreError.value = msg
+    }
+
+    private fun syncRemoteProfileToPrefs() {
+        viewModelScope.launch {
+            dataRepo.observeRemoteProfile()
+                .catch { unwrapFirestoreFlowError(it, "profile") }
+                .collect { doc ->
+                    if (doc != null) {
+                        val lang = AppLanguage.fromCode(doc.language)
+                        prefsRepo.setLanguage(lang)
+                        prefsRepo.updatePersonal(doc.name, UserGender.fromName(doc.gender), doc.bio)
+                        prefsRepo.updateAssistantIdentity(
+                            doc.assistantName,
+                            doc.assistantCallName,
+                            AssistantPersona.fromId(doc.persona)
                         )
-                    } else {
-                        prefsRepo.setGeminiApiKey(cleanKey)
-                        Result.success(cleanKey)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val offlineMsg = when (lang) {
-                    AppLanguage.BANGLA -> "নেটওয়ার্ক চেক করে আবার চেষ্টা করুন (${e.localizedMessage ?: "offline"})।"
-                    AppLanguage.HINDI -> "नेटवर्क जांचकर पुनः प्रयास करें (${e.localizedMessage ?: "offline"})।"
-                    AppLanguage.ENGLISH -> "Check your network connection and try again (${e.localizedMessage ?: "offline"})."
-                }
-                Result.failure(IllegalArgumentException(offlineMsg))
-            }
-        }
-    }
-
-    fun completeSetup(completed: Boolean = true) {
-        viewModelScope.launch {
-            prefsRepo.setSetupCompleted(completed)
-        }
-    }
-
-    fun refreshWeather(city: String = settings.value.weatherCity) {
-        val cleanCity = city.trim().ifBlank { "Dhaka" }.take(60)
-        viewModelScope.launch {
-            _weather.value = _weather.value.copy(city = cleanCity, isLoading = true)
-            prefsRepo.setWeatherCity(cleanCity)
-            firestoreRepo.updateProfileFields(currentUserId, mapOf("weatherCity" to cleanCity))
-            _weather.value = weatherRepo.fetchWeatherForCity(cleanCity)
-        }
-    }
-
-    fun attachChatImage(uri: String?) {
-        _selectedImageUriForChat.value = uri
-    }
-
-    fun sendChatMessage(rawPrompt: String, speakReply: Boolean = false) {
-        val prompt = rawPrompt.trim()
-        val imageUri = _selectedImageUriForChat.value
-        if (prompt.isBlank() && imageUri == null) return
-        val defaultPhotoPrompt = when (settings.value.language) {
-            AppLanguage.BANGLA -> "এই ছবিটি সম্পর্কে বিস্তারিত বলো।"
-            AppLanguage.HINDI -> "इस तस्वीर के बारे में विस्तार से बताओ।"
-            AppLanguage.ENGLISH -> "Tell me about this photo."
-        }
-        val effectivePrompt = prompt.ifBlank { defaultPhotoPrompt }
-        _selectedImageUriForChat.value = null
-
-        viewModelScope.launch {
-            val currentSettings = settings.value
-            val bitmap = imageUri?.let {
-                FirebaseAiRepository.decodeScaledBitmap(appContext, Uri.parse(it))
-            }
-
-            firestoreRepo.addChatMessage(
-                userId = currentUserId,
-                role = "user",
-                text = effectivePrompt,
-                imageUri = imageUri,
-                personaId = currentSettings.persona.id,
-                companionLevelId = currentSettings.companionLevel.id
-            ).onFailure { err ->
-                _statusMessage.value = err.localizedMessage ?: "Could not save message."
-            }
-
-            if (currentSettings.autoMemoryEnabled) {
-                aiRepository.extractSafeMemories(effectivePrompt).forEach { memo ->
-                    firestoreRepo.addMemory(currentUserId, "learned", memo)
-                }
-            }
-
-            _isChatGenerating.value = true
-            _streamingChatText.value = ""
-            try {
-                aiRepository.streamChatReply(
-                    prompt = effectivePrompt,
-                    attachedBitmap = bitmap,
-                    history = chatMessages.value,
-                    settings = currentSettings,
-                    memories = memories.value,
-                    rules = rules.value
-                ).collect { event ->
-                    when (event) {
-                        is AiStreamEvent.Delta -> _streamingChatText.value = event.accumulatedText
-                        is AiStreamEvent.Completed -> {
-                            _streamingChatText.value = null
-                            _isChatGenerating.value = false
-                            val replyLevel = if (event.minorProtectionTriggered) {
-                                CompanionLevel.FRIENDLY.id
-                            } else {
-                                currentSettings.companionLevel.id
-                            }
-                            firestoreRepo.addChatMessage(
-                                userId = currentUserId,
-                                role = "assistant",
-                                text = event.finalText,
-                                imageUri = null,
-                                personaId = currentSettings.persona.id,
-                                companionLevelId = replyLevel
-                            ).onFailure { err ->
-                                _statusMessage.value = err.localizedMessage ?: "Failed to sync reply."
-                            }
-                            if (speakReply) {
-                                speakText(event.finalText)
-                            }
+                        val level = CompanionLevel.fromRaw(doc.companionLevel)
+                        if (level == CompanionLevel.CUSTOM) {
+                            prefsRepo.setCustomCompanionProfile(doc.customRelationship, doc.customDescription)
+                        } else {
+                            prefsRepo.setCompanionLevel(level)
                         }
-                        is AiStreamEvent.Error -> {
-                            _streamingChatText.value = null
-                            _isChatGenerating.value = false
-                            _statusMessage.value = event.message
-                        }
+                        prefsRepo.setActiveSubAgent(SubAgentRole.fromRaw(doc.activeSubAgent))
+                        prefsRepo.setVoiceConfig(
+                            doc.voiceId,
+                            doc.voicePitch.toFloat(),
+                            doc.voiceSpeed.toFloat(),
+                            VoiceEngineMode.fromRaw(doc.voiceEngineMode)
+                        )
+                        prefsRepo.setPreferredMusicApp(MusicAppChoice.fromName(doc.preferredMusicApp))
+                        prefsRepo.setWeatherCity(doc.weatherCity)
+                        prefsRepo.setBatterySaver(doc.batterySaver)
+                        prefsRepo.setBiometricLock(doc.biometricLock)
+                        prefsRepo.setAppLock(doc.appLockEnabled)
+                        prefsRepo.setSetupCompleted(doc.setupCompleted)
+                        prefsRepo.setYouTubeChannelConfig(
+                            url = doc.youtubeChannelUrl,
+                            channelId = doc.youtubeChannelId,
+                            channelTitle = doc.youtubeChannelTitle,
+                            niche = doc.youtubeNiche,
+                            oauthConnected = doc.youtubeOAuthConnected
+                        )
                     }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _streamingChatText.value = null
-                _isChatGenerating.value = false
-                _statusMessage.value = e.localizedMessage ?: "Failed to generate reply."
-            } finally {
-                bitmap?.recycle()
-            }
         }
     }
 
-    fun clearChatHistory() {
-        viewModelScope.launch {
-            firestoreRepo.clearChatMessages(currentUserId).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to clear chat history."
-            }
-        }
+    fun clearBanner() {
+        _statusBanner.value = null
+        _chatError.value = null
+        _firestoreError.value = null
     }
 
-    fun analyzeScan(prompt: String, imageUri: Uri?) {
-        viewModelScope.launch {
-            if (imageUri == null) {
-                _scanState.value = ToolUiState.Error("Please capture or pick an image first.")
-                return@launch
-            }
-            _scanState.value = ToolUiState.Loading
-            val bitmap = FirebaseAiRepository.decodeScaledBitmap(appContext, imageUri)
-            if (bitmap == null) {
-                _scanState.value = ToolUiState.Error("Could not decode the selected image.")
-                return@launch
-            }
-            try {
-                aiRepository.streamVisionScan(
-                    prompt = prompt.ifBlank { "Summarize and explain this image clearly." },
-                    scanBitmap = bitmap,
-                    settings = settings.value
-                ).collect { event ->
-                    when (event) {
-                        is AiStreamEvent.Delta -> _scanState.value = ToolUiState.Streaming(event.accumulatedText)
-                        is AiStreamEvent.Completed -> _scanState.value = ToolUiState.Success(event.finalText)
-                        is AiStreamEvent.Error -> _scanState.value = ToolUiState.Error(event.message)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _scanState.value = ToolUiState.Error(e.localizedMessage ?: "Scan failed.")
-            } finally {
-                bitmap.recycle()
-            }
-        }
-    }
-
-    fun generateCode(prompt: String, languageLabel: String) {
-        viewModelScope.launch {
-            _codingState.value = ToolUiState.Loading
-            try {
-                aiRepository.streamCodeGeneration(prompt, languageLabel, settings.value)
-                    .collect { event ->
-                        when (event) {
-                            is AiStreamEvent.Delta -> _codingState.value = ToolUiState.Streaming(event.accumulatedText)
-                            is AiStreamEvent.Completed -> _codingState.value = ToolUiState.Success(event.finalText)
-                            is AiStreamEvent.Error -> _codingState.value = ToolUiState.Error(event.message)
-                        }
-                    }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _codingState.value = ToolUiState.Error(e.localizedMessage ?: "Code generation failed.")
-            }
-        }
-    }
-
-    fun playGameMove(gameTitle: String, userMove: String) {
-        viewModelScope.launch {
-            _gameState.value = ToolUiState.Loading
-            try {
-                aiRepository.generateGameTurn(gameTitle, userMove, settings.value)
-                    .collect { event ->
-                        when (event) {
-                            is AiStreamEvent.Delta -> _gameState.value = ToolUiState.Streaming(event.accumulatedText)
-                            is AiStreamEvent.Completed -> _gameState.value = ToolUiState.Success(event.finalText)
-                            is AiStreamEvent.Error -> _gameState.value = ToolUiState.Error(event.message)
-                        }
-                    }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _gameState.value = ToolUiState.Error(e.localizedMessage ?: "Game move failed.")
-            }
-        }
-    }
-
-    fun speakText(text: String) {
-        val current = settings.value
-        val profile = VoiceCatalog.byId(current.selectedVoiceId)
-        voiceSpeaker.speak(
-            text = text,
-            voiceProfile = profile,
-            language = current.language,
-            engineMode = current.voiceEngineMode,
-            persona = current.persona,
-            companionLevel = current.companionLevel,
-            geminiApiKey = current.geminiApiKey,
-            scope = viewModelScope,
-            onError = { msg -> _statusMessage.value = msg }
-        )
-    }
-
-    fun previewVoice(profile: VoiceProfile) {
-        val current = settings.value
-        val strings = mayaStringsFor(current.language)
-        val styleLabel = strings.voiceStyleLabel(profile.id)
-        val sample = when (current.language) {
-            AppLanguage.BANGLA -> "নমস্কার ${current.userName}, আমি ${current.assistantName} — $styleLabel কণ্ঠে কথা বলছি।"
-            AppLanguage.HINDI -> "नमस्ते ${current.userName}, मैं ${current.assistantName} हूँ — $styleLabel आवाज़ में बात कर रही हूँ।"
-            AppLanguage.ENGLISH -> "Hello ${current.userName}, this is ${current.assistantName} speaking in $styleLabel voice style."
-        }
-        voiceSpeaker.speak(
-            text = sample,
-            voiceProfile = profile,
-            language = current.language,
-            engineMode = current.voiceEngineMode,
-            persona = current.persona,
-            companionLevel = current.companionLevel,
-            geminiApiKey = current.geminiApiKey,
-            scope = viewModelScope,
-            onError = { msg -> _statusMessage.value = msg }
-        )
-    }
-
-    fun stopSpeaking() {
+    fun cleanupBeforeSignOut() {
+        liveCallManager.endCall()
         voiceSpeaker.stop()
+        chatJob?.cancel()
+        toolJob?.cancel()
+        scanJob?.cancel()
+        youtubeJob?.cancel()
+        phoneController.stopCacheCleaner()
     }
 
-    // Memories
-    fun addMemory(category: String, content: String) {
-        if (content.isBlank()) return
-        viewModelScope.launch {
-            firestoreRepo.addMemory(currentUserId, category, content).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to save memory."
+    private fun cleanupOldScanCache() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
+                context.cacheDir.listFiles { file ->
+                    file.name.startsWith("scan_") && file.lastModified() < cutoff
+                }?.forEach { it.delete() }
             }
         }
     }
 
-    fun toggleMemoryPin(item: MemoryDoc) {
-        viewModelScope.launch {
-            firestoreRepo.toggleMemoryPin(currentUserId, item.id, !item.pinned).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to update pin."
-            }
-        }
-    }
-
-    fun deleteMemory(id: String) {
-        viewModelScope.launch {
-            firestoreRepo.deleteMemory(currentUserId, id).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to delete memory."
-            }
-        }
-    }
-
-    // Journal & Mood
-    fun addJournalEntry(
-        title: String,
-        content: String,
-        moodLabel: String,
-        moodEmoji: String,
-        moodSubtext: String
+    fun sendChatMessage(
+        rawText: String,
+        attachedImageUri: Uri? = null,
+        speakReply: Boolean = false
     ) {
-        viewModelScope.launch {
-            firestoreRepo.addJournalEntry(
-                userId = currentUserId,
-                title = title,
-                content = content,
-                moodLabel = moodLabel,
-                moodEmoji = moodEmoji,
-                moodSubtext = moodSubtext
-            ).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to save journal."
-            }
-        }
-    }
+        val text = rawText.trim()
+        if ((text.isBlank() && attachedImageUri == null) || _isChatSending.value) return
 
-    fun deleteJournalEntry(id: String) {
-        viewModelScope.launch {
-            firestoreRepo.deleteJournalEntry(currentUserId, id).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to delete journal."
-            }
-        }
-    }
+        // Handle direct cache cleaner command from chat cleanly without confusion
+        val lower = text.lowercase()
+        val isCacheCommand = (lower.contains("ক্যাশ") || lower.contains("cache") || lower.contains("कैश")) &&
+            (lower.contains("ক্লিয়ার") || lower.contains("পরিষ্কার") || lower.contains("সাফ") ||
+                lower.contains("clear") || lower.contains("clean") || lower.contains("साफ"))
 
-    // Rules
-    fun addRule(ruleText: String) {
-        if (ruleText.isBlank()) return
-        viewModelScope.launch {
-            firestoreRepo.addRule(currentUserId, ruleText).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to add rule."
-            }
-        }
-    }
+        chatJob?.cancel()
+        _chatError.value = null
+        _isChatSending.value = true
+        _streamingReply.value = ""
 
-    fun toggleRule(rule: RuleDoc) {
-        viewModelScope.launch {
-            firestoreRepo.toggleRule(currentUserId, rule.id, !rule.enabled).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to update rule."
-            }
-        }
-    }
+        chatJob = viewModelScope.launch {
+            try {
+                // Capture history BEFORE inserting the current user message so AI never sees a duplicate turn!
+                val priorHistory = chatMessages.value.map {
+                    RestChatTurn(isUser = it.fromUser, text = it.text)
+                }
 
-    fun deleteRule(id: String) {
-        viewModelScope.launch {
-            firestoreRepo.deleteRule(currentUserId, id).onFailure {
-                _statusMessage.value = it.localizedMessage ?: "Failed to delete rule."
-            }
-        }
-    }
+                // Persist Photo Picker image into app-private filesDir so it survives restarts
+                val persistentUriString = if (attachedImageUri != null) {
+                    copyUriToPrivateChatStorage(attachedImageUri) ?: attachedImageUri.toString()
+                } else ""
 
-    // Notifications
-    fun markAllNotificationsRead() {
-        viewModelScope.launch {
-            firestoreRepo.markAllNotificationsRead(currentUserId)
-        }
-    }
+                val bitmap = if (persistentUriString.isNotBlank()) {
+                    loadBitmapSafe(persistentUriString)
+                } else null
 
-    // Settings updates (dual sync to DataStore + Firestore profile)
-    fun updatePersonal(
-        userName: String,
-        gender: UserGender,
-        phoneNumber: String,
-        musicApp: MusicAppChoice,
-        favoriteSong: String,
-        geminiApiKey: String = ""
-    ) {
-        val strings = mayaStringsFor(settings.value.language)
-        val cleanName = userName.trim().ifBlank { strings.defaultUserName }.take(50)
-        val cleanPhone = phoneNumber.trim().take(30)
-        val cleanSong = favoriteSong.trim().take(100)
-        val cleanKey = geminiApiKey.trim()
-        viewModelScope.launch {
-            prefsRepo.updatePersonal(cleanName, gender, cleanPhone, musicApp, cleanSong, cleanKey)
-            if (!useFirebaseAiLogic) {
-                _statusMessage.value = strings.msgPersonalSavedLocal
-                return@launch
-            }
-            firestoreRepo.updateProfileFields(
-                currentUserId,
-                mapOf(
-                    "userName" to cleanName,
-                    "userGender" to gender.id,
-                    "phoneNumber" to cleanPhone,
-                    "musicApp" to musicApp.id,
-                    "favoriteSong" to cleanSong
+                dataRepo.addChatMessage(
+                    fromUser = true,
+                    text = text.ifBlank { "📷" },
+                    imageUri = persistentUriString
                 )
-            ).onSuccess {
-                _statusMessage.value = strings.msgPersonalSyncedCloud
-            }.onFailure {
-                _statusMessage.value = it.localizedMessage ?: strings.msgPersonalLocalCloudFail
+
+                if (isCacheCommand) {
+                    val result = phoneController.startClearAllAppCaches()
+                    val reply = localizeCacheReply(settings.value.language, result)
+                    dataRepo.addChatMessage(fromUser = false, text = reply)
+                    if (speakReply) voiceSpeaker.speak(reply, settings.value)
+                    _isChatSending.value = false
+                    return@launch
+                }
+
+                val memSummary = buildMemoriesSummary()
+                val playbookSummary = buildPlaybooksSummary()
+                var completedReply = ""
+
+                aiRepo.streamChat(
+                    userMessage = text,
+                    history = priorHistory,
+                    settings = settings.value,
+                    extraMemories = memSummary,
+                    extraPlaybooks = playbookSummary,
+                    attachedImage = bitmap
+                ).collect { event ->
+                    when (event) {
+                        is AiStreamEvent.Chunk -> _streamingReply.value = event.accumulatedText
+                        is AiStreamEvent.Completed -> completedReply = event.finalText
+                        is AiStreamEvent.Error -> _chatError.value = event.message
+                    }
+                }
+
+                _streamingReply.value = ""
+                if (completedReply.isNotBlank()) {
+                    dataRepo.addChatMessage(fromUser = false, text = completedReply)
+                    if (speakReply) {
+                        voiceSpeaker.speak(completedReply, settings.value)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "sendChatMessage failed", e)
+                _chatError.value = e.localizedMessage
+            } finally {
+                _streamingReply.value = ""
+                _isChatSending.value = false
             }
         }
     }
 
-    fun updateAssistantIdentity(
-        assistantName: String,
-        persona: AssistantPersona,
-        language: AppLanguage,
-        autoMemoryEnabled: Boolean
-    ) {
-        val cleanAssistant = assistantName.trim().ifBlank { "Maya" }.take(40)
-        val strings = mayaStringsFor(language)
-        phoneController.language = language
-        viewModelScope.launch {
-            prefsRepo.updateAssistantIdentity(cleanAssistant, persona, language, autoMemoryEnabled)
-            firestoreRepo.updateProfileFields(
-                currentUserId,
-                mapOf(
-                    "assistantName" to cleanAssistant,
-                    "persona" to persona.id,
-                    "language" to language.id,
-                    "autoMemoryEnabled" to autoMemoryEnabled
-                )
-            ).onSuccess {
-                _statusMessage.value = strings.msgAssistantSynced
-            }.onFailure {
-                _statusMessage.value = it.localizedMessage ?: strings.msgSettingsSyncFail
+    private suspend fun copyUriToPrivateChatStorage(uri: Uri): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.filesDir, "chat_images").apply { mkdirs() }
+            val dest = File(dir, "img_${System.currentTimeMillis()}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                dest.outputStream().use { out -> input.copyTo(out) }
             }
+            Uri.fromFile(dest).toString()
+        }.getOrNull()
+    }
+
+    private suspend fun loadBitmapSafe(uriStr: String): Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val uri = Uri.parse(uriStr)
+            val stream = if (uri.scheme == "file") {
+                File(uri.path.orEmpty()).inputStream()
+            } else {
+                context.contentResolver.openInputStream(uri)
+            }
+            stream?.use { raw ->
+                val bmp = BitmapFactory.decodeStream(raw) ?: return@runCatching null
+                val maxSide = 1024
+                if (bmp.width > maxSide || bmp.height > maxSide) {
+                    val ratio = minOf(maxSide.toFloat() / bmp.width, maxSide.toFloat() / bmp.height)
+                    Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt(), (bmp.height * ratio).toInt(), true)
+                } else bmp
+            }
+        }.getOrNull()
+    }
+
+    fun speakText(text: String) = voiceSpeaker.speak(text, settings.value)
+    fun stopSpeaking() = voiceSpeaker.stop()
+
+    fun previewVoice(voiceId: String) {
+        val voice = VoiceCatalog.findVoice(voiceId)
+        val previewSettings = settings.value.copy(
+            voiceId = voice.id,
+            voicePitch = voice.pitchMultiplier,
+            voiceSpeed = voice.speakingRate
+        )
+        val sample = when (settings.value.language) {
+            AppLanguage.BANGLA -> "হ্যালো! আমি মায়া, তোমার মিষ্টি সাথী। আমার এই কণ্ঠস্বর কি তোমার ভালো লাগছে?"
+            AppLanguage.HINDI -> "नमस्ते! मैं माया हूँ, आपकी प्यारी साथी। क्या आपको मेरी यह आवाज़ पसंद आई?"
+            AppLanguage.ENGLISH -> "Hi! I'm Maya, your sweet companion. How does my new voice sound?"
+        }
+        voiceSpeaker.speak(sample, previewSettings)
+    }
+
+    fun selectVoice(voiceId: String) {
+        val profile = VoiceCatalog.findVoice(voiceId)
+        viewModelScope.launch {
+            prefsRepo.setVoiceConfig(profile.id, profile.pitchMultiplier, profile.speakingRate, settings.value.voiceEngineMode)
+            syncCurrentSettings()
         }
     }
 
-    fun selectVoiceProfile(mode: VoiceEngineMode, voiceId: String) {
+    fun updateVoiceTuning(pitch: Float, speed: Float, mode: VoiceEngineMode) {
         viewModelScope.launch {
-            prefsRepo.setVoiceConfig(mode, voiceId)
-            firestoreRepo.updateProfileFields(
-                currentUserId,
-                mapOf(
-                    "voiceEngineMode" to mode.id,
-                    "selectedVoiceId" to voiceId.take(40)
-                )
-            )
+            prefsRepo.setVoiceConfig(settings.value.voiceId, pitch, speed, mode)
+            syncCurrentSettings()
         }
     }
 
-    fun selectCompanionLevel(level: CompanionLevel, ageConfirmed: Boolean) {
-        val strings = mayaStringsFor(settings.value.language)
+    fun setLanguage(lang: AppLanguage) {
         viewModelScope.launch {
-            prefsRepo.setCompanionLevel(level, ageConfirmed)
-            firestoreRepo.updateProfileFields(
-                currentUserId,
-                mapOf(
-                    "companionLevel" to level.id,
-                    "intenseAgeConfirmed" to ageConfirmed
-                )
-            ).onSuccess {
-                _statusMessage.value = strings.msgCompanionUpdated(strings.companionTitle(level))
-            }.onFailure {
-                _statusMessage.value = it.localizedMessage ?: strings.msgSettingsSyncFail
-            }
+            prefsRepo.setLanguage(lang)
+            syncCurrentSettings()
+            refreshWeather()
         }
     }
 
-    fun saveCustomCompanionProfile(
-        userName: String,
-        relationship: String,
-        description: String
-    ) {
-        val strings = mayaStringsFor(settings.value.language)
-        val cleanName = userName.trim().ifBlank { settings.value.userName }
-        val cleanRel = relationship.trim()
-        val cleanDesc = description.trim()
+    fun updatePersonalProfile(name: String, gender: UserGender, bio: String) {
         viewModelScope.launch {
-            prefsRepo.setCustomCompanionProfile(cleanName, cleanRel, cleanDesc)
-            firestoreRepo.updateProfileFields(
-                currentUserId,
-                mapOf(
-                    "userName" to cleanName,
-                    "companionLevel" to CompanionLevel.CUSTOM.id,
-                    "customRelationship" to cleanRel,
-                    "customDescription" to cleanDesc
-                )
-            ).onSuccess {
-                _statusMessage.value = strings.msgCustomSaved
-            }.onFailure {
-                _statusMessage.value = it.localizedMessage ?: strings.msgCustomSaveFail
-            }
+            prefsRepo.updatePersonal(name, gender, bio)
+            syncCurrentSettings()
         }
+    }
+
+    fun updateAssistantIdentity(assistantName: String, callName: String, persona: AssistantPersona) {
+        viewModelScope.launch {
+            prefsRepo.updateAssistantIdentity(assistantName, callName, persona)
+            syncCurrentSettings()
+        }
+    }
+
+    fun setCompanionLevel(level: CompanionLevel) {
+        viewModelScope.launch {
+            prefsRepo.setCompanionLevel(level)
+            syncCurrentSettings()
+        }
+    }
+
+    fun setCustomCompanion(relationship: String, description: String) {
+        viewModelScope.launch {
+            prefsRepo.setCustomCompanionProfile(relationship, description)
+            syncCurrentSettings()
+        }
+    }
+
+    fun setActiveSubAgent(role: SubAgentRole) {
+        viewModelScope.launch {
+            prefsRepo.setActiveSubAgent(role)
+            syncCurrentSettings()
+        }
+    }
+
+    fun setMusicApp(choice: MusicAppChoice) {
+        viewModelScope.launch {
+            prefsRepo.setPreferredMusicApp(choice)
+            syncCurrentSettings()
+        }
+    }
+
+    fun setWeatherCity(city: String) {
+        viewModelScope.launch {
+            prefsRepo.setWeatherCity(city)
+            syncCurrentSettings()
+            refreshWeather(city)
+        }
+    }
+
+    fun setDarkThemeOverride(value: Boolean?) {
+        viewModelScope.launch { prefsRepo.setDarkThemeOverride(value) }
     }
 
     fun setBatterySaver(enabled: Boolean) {
         viewModelScope.launch {
             prefsRepo.setBatterySaver(enabled)
-            firestoreRepo.updateProfileFields(currentUserId, mapOf("batterySaverEnabled" to enabled))
+            syncCurrentSettings()
         }
-    }
-
-    fun setDarkThemeOverride(dark: Boolean?) {
-        viewModelScope.launch { prefsRepo.setDarkThemeOverride(dark) }
-    }
-
-    fun setAppLock(enabled: Boolean, pin: String) {
-        val strings = mayaStringsFor(settings.value.language)
-        viewModelScope.launch {
-            prefsRepo.setAppLock(enabled, pin)
-            if (!enabled) _isUnlocked.value = true
-            _statusMessage.value = if (enabled) strings.msgPinEnabled else strings.msgPinDisabled
-        }
-    }
-
-    fun verifyPinAndUnlock(pin: String): Boolean {
-        val ok = pin == settings.value.appLockPin
-        if (ok) _isUnlocked.value = true
-        return ok
     }
 
     fun setBiometricLock(enabled: Boolean) {
-        val strings = mayaStringsFor(settings.value.language)
         viewModelScope.launch {
             prefsRepo.setBiometricLock(enabled)
-            _statusMessage.value = if (enabled) strings.msgFingerprintEnabled else strings.msgFingerprintDisabled
+            syncCurrentSettings()
         }
     }
 
-    fun unlockWithBiometric() {
-        _isUnlocked.value = true
+    fun setAppLock(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setAppLock(enabled)
+            syncCurrentSettings()
+        }
     }
 
-    // Live Hands-Free Call (Gemini Live API)
-    fun startLiveCall() {
-        stopSpeaking()
-        val current = settings.value
-        val strings = mayaStringsFor(current.language)
-        phoneController.language = current.language
-        liveCallManager.startCall(
-            settings = current,
-            memories = memories.value,
-            rules = rules.value,
-            onSaveMemory = { memo -> addMemory("learned", memo) },
-            onAddJournal = { title, body ->
-                addJournalEntry(
-                    title = title,
-                    content = body,
-                    moodLabel = strings.navVoiceSpeakWith(current.assistantName),
-                    moodEmoji = "🎙️",
-                    moodSubtext = strings.liveSpeaking(current.assistantName)
-                )
+    fun completeSetup() {
+        viewModelScope.launch {
+            prefsRepo.setSetupCompleted(true)
+            syncCurrentSettings()
+        }
+    }
+
+    fun saveCustomApiKey(key: String) {
+        viewModelScope.launch { prefsRepo.setGeminiApiKey(key) }
+    }
+
+    private suspend fun syncCurrentSettings() {
+        val res = dataRepo.syncProfile(settings.value)
+        if (res.isFailure) {
+            _firestoreError.value = res.exceptionOrNull()?.localizedMessage
+        }
+    }
+
+    fun refreshWeather(cityOverride: String? = null) {
+        viewModelScope.launch {
+            _weatherLoading.value = true
+            val query = cityOverride?.takeIf { it.isNotBlank() } ?: settings.value.weatherCity
+            val fetched = weatherRepo.fetchWeatherForCity(query, settings.value.language)
+            if (fetched != null) {
+                _weather.value = fetched
             }
+            _weatherLoading.value = false
+        }
+    }
+
+    fun startLiveCall(startWithVideo: Boolean = false) {
+        liveCallManager.startCall(
+            settings = settings.value,
+            extraMemories = buildMemoriesSummary(),
+            extraPlaybooks = buildPlaybooksSummary(),
+            startWithVideo = startWithVideo
         )
     }
 
-    fun toggleLiveMute() = liveCallManager.toggleMute()
-    fun toggleLiveSpeaker() = liveCallManager.toggleSpeakerphone()
-    fun toggleLiveScreenShare() {
-        if (!liveCallManager.toggleScreenShare()) {
-            _statusMessage.value = mayaStringsFor(settings.value.language).msgScreenShareNeedsAccess
-        }
-    }
-    fun setAppInForeground(inForeground: Boolean) = liveCallManager.setAppForegroundState(inForeground)
     fun endLiveCall() = liveCallManager.endCall()
 
-    // Skills & Sub-Agents
-    fun addCustomSkill(title: String, category: String, description: String, promptTemplate: String) {
-        if (title.isBlank() || promptTemplate.isBlank()) return
-        val strings = mayaStringsFor(settings.value.language)
-        viewModelScope.launch {
-            firestoreRepo.addSkill(currentUserId, title, category, description, promptTemplate)
-                .onSuccess { _statusMessage.value = strings.msgSkillSaved }
-                .onFailure { _statusMessage.value = it.localizedMessage ?: strings.msgSettingsSyncFail }
+    fun startCacheCleaner(): DeviceActionResult {
+        val res = phoneController.startClearAllAppCaches()
+        _statusBanner.value = localizeCacheReply(settings.value.language, res)
+        return res
+    }
+
+    fun stopCacheCleaner() {
+        phoneController.stopCacheCleaner()
+    }
+
+    fun runToolPrompt(prompt: String) {
+        if (prompt.isBlank() || _toolUiState.value.isLoading) return
+        toolJob?.cancel()
+        toolJob = viewModelScope.launch {
+            _toolUiState.value = ToolUiState(isLoading = true)
+            val result = aiRepo.generateQuickReply(prompt, settings.value)
+            _toolUiState.value = result.fold(
+                onSuccess = { ToolUiState(isLoading = false, output = it) },
+                onFailure = { ToolUiState(isLoading = false, error = it.localizedMessage ?: "Tool error") }
+            )
         }
     }
 
-    fun deleteSkill(skillId: String) {
-        viewModelScope.launch {
-            firestoreRepo.deleteSkill(currentUserId, skillId)
-                .onFailure { _statusMessage.value = it.localizedMessage ?: "Failed to delete skill." }
+    fun clearToolResult() {
+        _toolUiState.value = ToolUiState()
+    }
+
+    fun analyzeScanImage(uri: Uri, questionPrompt: String) {
+        if (_scanResult.value.isLoading) return
+        scanJob?.cancel()
+        scanJob = viewModelScope.launch {
+            _scanResult.value = ToolUiState(isLoading = true)
+            val bmp = loadBitmapSafe(uri.toString())
+            if (bmp == null) {
+                _scanResult.value = ToolUiState(error = "Could not load selected image.")
+                return@launch
+            }
+            val result = aiRepo.generateQuickReply(questionPrompt, settings.value, bmp)
+            _scanResult.value = result.fold(
+                onSuccess = { ToolUiState(output = it) },
+                onFailure = { ToolUiState(error = it.localizedMessage ?: "Scan error") }
+            )
         }
     }
 
-    fun selectSubAgent(role: SubAgentRole) {
-        val strings = mayaStringsFor(settings.value.language)
-        viewModelScope.launch {
-            prefsRepo.setActiveSubAgent(role.id)
-            _statusMessage.value = strings.msgSubAgentActive(strings.subAgentTitle(role))
-        }
-    }
-
-    fun runAgentPlaybook(title: String, promptTemplate: String, topic: String) {
-        val combined = if (topic.isBlank()) promptTemplate else "$promptTemplate ${topic.trim()}"
-        viewModelScope.launch {
-            _toolOutputState.value = ToolUiState.Loading
-            try {
-                aiRepository.streamCustomPrompt(
-                    systemDirective = "You are executing the skill \"$title\". Be structured, practical, and clear.",
-                    userPrompt = combined,
-                    settings = settings.value
-                ).collect { event ->
-                    when (event) {
-                        is AiStreamEvent.Delta -> _toolOutputState.value = ToolUiState.Streaming(event.accumulatedText)
-                        is AiStreamEvent.Completed -> _toolOutputState.value = ToolUiState.Success(event.finalText)
-                        is AiStreamEvent.Error -> _toolOutputState.value = ToolUiState.Error(event.message)
-                    }
+    fun searchGitHub(query: String) {
+        if (_toolUiState.value.isLoading) return
+        toolJob?.cancel()
+        toolJob = viewModelScope.launch {
+            _toolUiState.value = ToolUiState(isLoading = true)
+            val res = connectorsRepo.searchGitHubRepos(query)
+            res.fold(
+                onSuccess = {
+                    _githubRepos.value = it
+                    _toolUiState.value = ToolUiState(isLoading = false)
+                },
+                onFailure = {
+                    _toolUiState.value = ToolUiState(isLoading = false, error = it.localizedMessage)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _toolOutputState.value = ToolUiState.Error(e.localizedMessage ?: "Skill failed.")
+            )
+        }
+    }
+
+    fun connectYouTubeChannel(rawLinkOrHandle: String, niche: String) {
+        if (_youTubeAuditState.value.isLoading) return
+        youtubeJob?.cancel()
+        youtubeJob = viewModelScope.launch {
+            _youTubeAuditState.value = ToolUiState(isLoading = true)
+            val cleanLink = rawLinkOrHandle.trim()
+            val cleanNiche = niche.trim()
+            val res = youTubeRepo.fetchChannelByLinkOrOAuth(cleanLink)
+            res.fold(
+                onSuccess = { insight ->
+                    _youTubeInsight.value = insight
+                    prefsRepo.setCompanionLevel(CompanionLevel.YOUTUBE_GROWTH)
+                    prefsRepo.setYouTubeChannelConfig(
+                        url = insight.channelUrl,
+                        channelId = insight.channelId,
+                        channelTitle = insight.channelTitle,
+                        niche = cleanNiche,
+                        oauthConnected = insight.isOAuthAuthenticated || settings.value.youtubeOAuthConnected
+                    )
+                    syncCurrentSettings()
+                    _youTubeAuditState.value = ToolUiState(
+                        isLoading = false,
+                        output = "${insight.channelTitle} (${insight.recentVideos.size} videos synced)"
+                    )
+                },
+                onFailure = { err ->
+                    _youTubeAuditState.value = ToolUiState(
+                        isLoading = false,
+                        error = err.localizedMessage ?: "Failed to connect YouTube channel."
+                    )
+                }
+            )
+        }
+    }
+
+    fun onYouTubeOAuthConnected(granted: Boolean) {
+        viewModelScope.launch {
+            val cur = settings.value
+            prefsRepo.setYouTubeChannelConfig(
+                url = cur.youtubeChannelUrl,
+                channelId = cur.youtubeChannelId,
+                channelTitle = cur.youtubeChannelTitle,
+                niche = cur.youtubeNiche,
+                oauthConnected = granted
+            )
+            syncCurrentSettings()
+            if (granted) {
+                connectYouTubeChannel(cur.youtubeChannelUrl, cur.youtubeNiche)
             }
         }
     }
 
-    // AI Email Writer & Phone Control
-    fun draftAiEmail(subjectHint: String, details: String) {
-        if (details.isBlank() && subjectHint.isBlank()) return
-        viewModelScope.launch {
-            _emailDraftState.value = ToolUiState.Loading
-            try {
-                aiRepository.streamCustomPrompt(
-                    systemDirective = "Write a clean email with 'Subject: ...' on the first line followed by a blank line and the concise ready-to-send email body.",
-                    userPrompt = "Topic: $subjectHint\nDetails: $details",
-                    settings = settings.value
-                ).collect { event ->
-                    when (event) {
-                        is AiStreamEvent.Delta -> _emailDraftState.value = ToolUiState.Streaming(event.accumulatedText)
-                        is AiStreamEvent.Completed -> _emailDraftState.value = ToolUiState.Success(event.finalText)
-                        is AiStreamEvent.Error -> _emailDraftState.value = ToolUiState.Error(event.message)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _emailDraftState.value = ToolUiState.Error(e.localizedMessage ?: "Email draft failed.")
-            }
-        }
-    }
-
-    fun launchEmailDraft(toEmail: String, subject: String, body: String) =
-        reportDeviceAction(phoneController.draftEmail(toEmail, subject, body))
-
-    fun toggleFlashlight(turnOn: Boolean) =
-        reportDeviceAction(phoneController.toggleFlashlight(turnOn))
-
-    fun setAlarm(hour: Int, minute: Int, label: String) =
-        reportDeviceAction(phoneController.setAlarm(hour, minute, label))
-
-    fun setTimer(seconds: Int, label: String) =
-        reportDeviceAction(phoneController.setTimer(seconds, label))
-
-    fun makePhoneCall(phoneNumber: String) =
-        reportDeviceAction(phoneController.makePhoneCall(phoneNumber))
-
-    fun sendSms(phoneNumber: String, message: String) =
-        reportDeviceAction(phoneController.sendSms(phoneNumber, message))
-
-    fun openAppOrTarget(target: String) =
-        reportDeviceAction(phoneController.openAppOrTarget(target))
-
-    fun openSystemPanel(panel: String) =
-        reportDeviceAction(phoneController.openSystemPanel(panel))
-
-    fun playMusicWithController(query: String) =
-        reportDeviceAction(phoneController.playMusic(query.ifBlank { settings.value.favoriteSong }, settings.value.musicApp))
-
-    private fun reportDeviceAction(res: DeviceActionResult) {
-        _statusMessage.value = res.message
-    }
-
-    // Connectors: Live GitHub & Telegram Bot
-    fun fetchGitHubRepos(username: String, token: String = "") {
-        val lang = settings.value.language
-        val strings = mayaStringsFor(lang)
-        viewModelScope.launch {
-            _isFetchingRepos.value = true
-            connectorsRepo.fetchGitHubRepos(username, token, lang)
-                .onSuccess { list ->
-                    _githubRepos.value = list
-                    _statusMessage.value = if (list.isEmpty()) strings.msgNoReposFound(username) else strings.msgReposLoaded(list.size)
-                }
-                .onFailure { err ->
-                    _statusMessage.value = err.localizedMessage ?: "Failed to load GitHub repos."
-                }
-            _isFetchingRepos.value = false
-        }
-    }
-
-    fun sendTelegramMessage(botToken: String, chatId: String, message: String) {
-        val lang = settings.value.language
-        viewModelScope.launch {
-            connectorsRepo.sendTelegramBotMessage(botToken, chatId, message, lang)
-                .onSuccess { _statusMessage.value = it }
-                .onFailure { _statusMessage.value = it.localizedMessage ?: "Telegram send failed." }
-        }
-    }
-
-    // Backup & Restore via SAF
-    fun exportBackupToUri(uri: Uri) {
-        val strings = mayaStringsFor(settings.value.language)
-        viewModelScope.launch {
-            try {
-                val json = backupManager.exportJson(
-                    memories = memories.value,
-                    journals = journalEntries.value,
-                    rules = rules.value,
-                    chats = chatMessages.value
+    fun runYouTubeGrowthAudit() {
+        if (_youTubeAuditState.value.isLoading) return
+        youtubeJob?.cancel()
+        youtubeJob = viewModelScope.launch {
+            _youTubeAuditState.value = ToolUiState(isLoading = true)
+            val cur = settings.value
+            val insight = _youTubeInsight.value ?: youTubeRepo.fetchChannelByLinkOrOAuth(cur.youtubeChannelUrl).getOrElse { err ->
+                _youTubeAuditState.value = ToolUiState(
+                    isLoading = false,
+                    error = err.localizedMessage ?: "Please connect a YouTube channel link first."
                 )
-                appContext.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                }
-                _statusMessage.value = strings.msgBackupExported
-            } catch (e: Exception) {
-                _statusMessage.value = e.localizedMessage ?: "Backup export failed."
+                return@launch
             }
+            _youTubeInsight.value = insight
+            val seed = cur.youtubeNiche.ifBlank { insight.channelTitle }
+            val viralTrends = youTubeRepo.discoverViralTopics(seed, cur.language)
+            val auditRes = aiRepo.generateYouTubeGrowthAudit(insight, viralTrends, cur)
+            _youTubeAuditState.value = auditRes.fold(
+                onSuccess = { ToolUiState(isLoading = false, output = it) },
+                onFailure = { ToolUiState(isLoading = false, error = it.localizedMessage ?: "Audit failed") }
+            )
         }
     }
 
-    fun importBackupFromUri(uri: Uri) {
-        val strings = mayaStringsFor(settings.value.language)
+    fun findViralYouTubeTopics(seedTopic: String) {
+        if (_youTubeAuditState.value.isLoading) return
+        youtubeJob?.cancel()
+        youtubeJob = viewModelScope.launch {
+            _youTubeAuditState.value = ToolUiState(isLoading = true)
+            val topic = seedTopic.ifBlank {
+                settings.value.youtubeNiche.ifBlank { settings.value.youtubeChannelTitle }
+            }
+            val trends = youTubeRepo.discoverViralTopics(topic, settings.value.language)
+            _youTubeAuditState.value = ToolUiState(isLoading = false, output = trends)
+        }
+    }
+
+    fun updateYouTubeVideoDirect(
+        videoId: String,
+        newTitle: String,
+        newTagsCsv: String,
+        newDescription: String
+    ) {
+        if (_youTubeAuditState.value.isLoading) return
+        youtubeJob?.cancel()
+        youtubeJob = viewModelScope.launch {
+            _youTubeAuditState.value = ToolUiState(isLoading = true)
+            val tags = newTagsCsv.split(",").map { it.trim() }.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }
+            val res = youTubeRepo.updateVideoMetadataDirect(
+                videoId = videoId,
+                newTitle = newTitle.takeIf { it.isNotBlank() },
+                newTags = tags,
+                newDescription = newDescription.takeIf { it.isNotBlank() }
+            )
+            res.fold(
+                onSuccess = { msg ->
+                    val refreshed = youTubeRepo.fetchChannelByLinkOrOAuth(settings.value.youtubeChannelUrl).getOrNull()
+                    if (refreshed != null) _youTubeInsight.value = refreshed
+                    _youTubeAuditState.value = ToolUiState(isLoading = false, output = msg)
+                },
+                onFailure = { err ->
+                    _youTubeAuditState.value = ToolUiState(
+                        isLoading = false,
+                        error = err.localizedMessage ?: "Direct Studio update failed"
+                    )
+                }
+            )
+        }
+    }
+
+    fun addMemory(title: String, detail: String, category: String) {
+        viewModelScope.launch { dataRepo.addMemory(title, detail, category) }
+    }
+
+    fun deleteMemory(id: String) {
+        viewModelScope.launch { dataRepo.deleteMemory(id) }
+    }
+
+    fun addJournal(title: String, content: String, mood: String) {
+        viewModelScope.launch { dataRepo.addJournal(title, content, mood) }
+    }
+
+    fun deleteJournal(id: String) {
+        viewModelScope.launch { dataRepo.deleteJournal(id) }
+    }
+
+    fun addRule(title: String, trigger: String, action: String) {
+        viewModelScope.launch { dataRepo.addRule(title, trigger, action) }
+    }
+
+    fun deleteRule(id: String) {
+        viewModelScope.launch { dataRepo.deleteRule(id) }
+    }
+
+    fun addSkill(title: String, category: String, instruction: String) {
+        viewModelScope.launch { dataRepo.addSkill(title, category, instruction) }
+    }
+
+    fun toggleSkill(id: String, enabled: Boolean) {
+        viewModelScope.launch { dataRepo.toggleSkill(id, enabled) }
+    }
+
+    fun deleteSkill(id: String) {
+        viewModelScope.launch { dataRepo.deleteSkill(id) }
+    }
+
+    fun clearChatHistory() {
+        viewModelScope.launch { dataRepo.clearChat() }
+    }
+
+    fun exportBackupJson(): String {
+        val payload = MayaBackupPayload(
+            chat = chatMessages.value.map {
+                ChatBackupItem(it.fromUser, it.text, it.createdAt?.toDate()?.time ?: System.currentTimeMillis())
+            },
+            memories = memories.value.map { MemoryBackupItem(it.title, it.detail, it.category) },
+            journals = journals.value.map { JournalBackupItem(it.title, it.content, it.mood) },
+            rules = rules.value.map { RuleBackupItem(it.title, it.triggerPhrase, it.actionSummary) }
+        )
+        return backupManager.exportJson(payload)
+    }
+
+    fun importBackupJson(rawJson: String): Boolean {
+        val payload = backupManager.importJson(rawJson) ?: return false
         viewModelScope.launch {
-            try {
-                val text = appContext.contentResolver.openInputStream(uri)?.use { input ->
-                    input.bufferedReader().readText()
-                } ?: ""
-                val result = backupManager.importJson(currentUserId, text)
-                result.onSuccess { count ->
-                    _statusMessage.value = strings.msgBackupRestored(count)
-                }.onFailure { err ->
-                    _statusMessage.value = err.localizedMessage ?: "Restore failed."
-                }
-            } catch (e: Exception) {
-                _statusMessage.value = e.localizedMessage ?: "Could not read backup file."
+            payload.memories.forEach { dataRepo.addMemory(it.title, it.detail, it.category) }
+            payload.journals.forEach { dataRepo.addJournal(it.title, it.content, it.mood) }
+            payload.rules.forEach { dataRepo.addRule(it.title, it.triggerPhrase, it.actionSummary) }
+        }
+        return true
+    }
+
+    private fun buildMemoriesSummary(): String = memories.value
+        .take(12)
+        .joinToString("\n") { "- ${it.title}: ${it.detail}" }
+
+    private fun buildPlaybooksSummary(): String {
+        val custom = skills.value.filter { it.enabled }.map { "- ${it.title}: ${it.instruction}" }
+        val builtIn = BuiltInPlaybooks.list(settings.value.language)
+            .filter { it.isEnabled }
+            .map { "- ${it.title}: ${it.instruction}" }
+        return (custom + builtIn).take(10).joinToString("\n")
+    }
+
+    private fun localizeCacheReply(lang: AppLanguage, res: DeviceActionResult): String {
+        return when (lang) {
+            AppLanguage.BANGLA -> if (res.success) {
+                "ঠিক আছে, আমি এইমাত্র আমার নিজের ক্যাশ সাফ করেছি এবং ব্যাকগ্রাউন্ডে ফোনের সব অ্যাপের স্টোরেজ ক্যাশ নিরাপদে পরিষ্কার করা শুরু করেছি। থামাতে চাইলে বলো!"
+            } else {
+                "আমি নিজের ক্যাশ সাফ করেছি, তবে বাকি সব অ্যাপের ক্যাশ অটো ক্লিয়ার করতে অ্যাক্সেসিবিলিটি সার্ভিস চালু করতে হবে।"
             }
+            AppLanguage.HINDI -> if (res.success) {
+                "ठीक है, मैंने अपना कैश साफ कर दिया है और बैकग्राउंड में सभी ऐप्स का स्टोरेज कैश सुरक्षित रूप से क्लीन करना शुरू कर दिया है!"
+            } else {
+                "मैंने अपना कैश साफ कर दिया है, सभी ऐप्स का कैश ऑटो-क्लीन करने के लिए कृपया एक्सेसिबिलिटी सेवा चालू करें।"
+            }
+            AppLanguage.ENGLISH -> res.message
         }
-    }
-
-    fun clearStatusMessage() {
-        _statusMessage.value = null
-    }
-
-    // Quick Action Intents (Play Policy compliant zero-permission system intents)
-    fun buildMusicSearchIntent(query: String): Intent {
-        val encoded = Uri.encode(query.ifBlank { settings.value.favoriteSong })
-        val url = when (settings.value.musicApp) {
-            MusicAppChoice.YT_MUSIC -> "https://music.youtube.com/search?q=$encoded"
-            MusicAppChoice.SPOTIFY -> "https://open.spotify.com/search/$encoded"
-            MusicAppChoice.YOUTUBE -> "https://www.youtube.com/results?search_query=$encoded"
-        }
-        return Intent(Intent.ACTION_VIEW, Uri.parse(url))
     }
 
     override fun onCleared() {
         super.onCleared()
-        voiceSpeaker.shutdown()
-        liveCallManager.endCall()
-    }
-
-    companion object {
-        fun provideFactory(
-            currentUserId: String,
-            displayName: String?,
-            useLocalStoreOnly: Boolean = false
-        ): ViewModelProvider.Factory = viewModelFactory {
-            initializer {
-                val app = checkNotNull(this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]) {
-                    "APPLICATION_KEY missing from CreationExtras"
-                }
-                val hasFirebase = !useLocalStoreOnly && FirebaseApp.getApps(app).isNotEmpty()
-                val dataRepo: MayaDataRepository = if (hasFirebase) {
-                    val databaseId = app.getString(R.string.firestore_database_id)
-                    FirestoreRepository(FirebaseFirestore.getInstance(databaseId))
-                } else {
-                    LocalMayaRepository(app.applicationContext)
-                }
-                val speaker = VoiceSpeaker(app.applicationContext, useFirebaseAiLogic = hasFirebase)
-                MayaViewModel(
-                    appContext = app.applicationContext,
-                    currentUserId = currentUserId,
-                    initialDisplayName = displayName,
-                    firestoreRepo = dataRepo,
-                    prefsRepo = UserPreferencesRepository(app.applicationContext),
-                    weatherRepo = WeatherRepository(),
-                    aiRepository = FirebaseAiRepository(useFirebaseAiLogic = hasFirebase),
-                    voiceSpeaker = speaker,
-                    useFirebaseAiLogic = hasFirebase
-                )
-            }
-        }
+        cleanupBeforeSignOut()
+        voiceSpeaker.release()
     }
 }

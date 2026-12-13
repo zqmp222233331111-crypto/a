@@ -1,15 +1,16 @@
 package com.example.service
 
 import android.app.Notification
-import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import androidx.core.app.NotificationManagerCompat
-import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 data class CapturedNotification(
+    val id: String,
     val packageName: String,
-    val appLabel: String,
+    val appName: String,
     val title: String,
     val text: String,
     val timestampMs: Long
@@ -17,54 +18,73 @@ data class CapturedNotification(
 
 class MayaNotificationListenerService : NotificationListenerService() {
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        _isConnected.value = true
+        refreshActive()
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        _isConnected.value = false
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        val item = sbn ?: return
-        if (item.packageName == packageName) return
-        val extras = item.notification?.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim()
-            ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        if (title.isBlank() && body.isBlank()) return
+        sbn ?: return
+        if (sbn.packageName == packageName) return
+        val item = toCaptured(sbn) ?: return
+        val updated = (_notifications.value.filterNot { it.id == item.id } + item)
+            .sortedByDescending { it.timestampMs }
+            .take(40)
+        _notifications.value = updated
+    }
 
-        val appLabel = runCatching {
-            val appInfo = packageManager.getApplicationInfo(item.packageName, 0)
-            packageManager.getApplicationLabel(appInfo).toString()
-        }.getOrDefault(item.packageName.substringAfterLast('.'))
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn ?: return
+        _notifications.value = _notifications.value.filterNot { it.id == sbn.key }
+    }
 
-        val entry = CapturedNotification(
-            packageName = item.packageName,
-            appLabel = appLabel,
-            title = title,
-            text = body,
-            timestampMs = item.postTime
-        )
-        recentEntries.add(0, entry)
-        while (recentEntries.size > MAX_STORED) {
-            recentEntries.removeAt(recentEntries.lastIndex)
+    private fun refreshActive() {
+        runCatching {
+            val active = activeNotifications?.mapNotNull { toCaptured(it) }.orEmpty()
+                .filter { it.packageName != packageName }
+                .sortedByDescending { it.timestampMs }
+                .take(40)
+            _notifications.value = active
         }
     }
 
+    private fun toCaptured(sbn: StatusBarNotification): CapturedNotification? {
+        val extras = sbn.notification?.extras ?: return null
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+        if (title.isBlank() && text.isBlank()) return null
+
+        val appLabel = runCatching {
+            val ai = packageManager.getApplicationInfo(sbn.packageName, 0)
+            packageManager.getApplicationLabel(ai).toString()
+        }.getOrElse { sbn.packageName }
+
+        return CapturedNotification(
+            id = sbn.key,
+            packageName = sbn.packageName,
+            appName = appLabel,
+            title = title,
+            text = text,
+            timestampMs = sbn.postTime
+        )
+    }
+
     companion object {
-        private const val MAX_STORED = 25
-        private val recentEntries = CopyOnWriteArrayList<CapturedNotification>()
+        private val _notifications = MutableStateFlow<List<CapturedNotification>>(emptyList())
+        val notifications: StateFlow<List<CapturedNotification>> = _notifications.asStateFlow()
 
-        fun isEnabled(context: Context): Boolean {
-            return runCatching {
-                NotificationManagerCompat.getEnabledListenerPackages(context)
-                    .contains(context.packageName)
-            }.getOrDefault(false)
-        }
+        private val _isConnected = MutableStateFlow(false)
+        val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
 
-        fun getRecent(filterApp: String = "", limit: Int = 8): List<CapturedNotification> {
-            val cleanFilter = filterApp.trim().lowercase()
-            return recentEntries
-                .filter { entry ->
-                    cleanFilter.isBlank() ||
-                        entry.appLabel.lowercase().contains(cleanFilter) ||
-                        entry.packageName.lowercase().contains(cleanFilter) ||
-                        entry.title.lowercase().contains(cleanFilter)
-                }
-                .take(limit)
+        fun clearAll() {
+            _notifications.value = emptyList()
         }
     }
 }

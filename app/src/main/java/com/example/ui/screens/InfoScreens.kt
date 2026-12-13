@@ -1,292 +1,85 @@
 package com.example.ui.screens
 
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.compose.foundation.Image
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
-import com.example.R
-import com.example.data.remote.NotificationDoc
-import com.example.ui.components.FirebaseAiNoticeBanner
-import com.example.ui.components.FrostedCard
-import com.example.ui.components.MayaAtmosphericBackground
+import com.example.ui.components.MayaGlowCard
 import com.example.ui.i18n.LocalMayaStrings
+import com.example.ui.theme.MayaCyan
+import com.example.ui.theme.MayaRose
+import com.example.ui.theme.MayaViolet
 
 @Composable
-fun NotificationsScreen(
-    notifications: List<NotificationDoc>,
-    onMarkAllRead: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+fun AboutMayaScreen(onBack: () -> Unit) {
+    BackHandler { onBack() }
     val strings = LocalMayaStrings.current
-    LaunchedEffect(Unit) {
-        onMarkAllRead()
-    }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 620.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (notifications.isEmpty()) {
-                FrostedCard(cornerRadius = 20.dp) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            Icons.Default.Notifications,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(strings.notificationsEmpty, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            } else {
-                notifications.forEach { item ->
-                    FrostedCard(cornerRadius = 18.dp) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(item.title, style = MaterialTheme.typography.titleMedium)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = item.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AboutPrivacyScreen(
-    isPrivacyMode: Boolean,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalMayaStrings.current
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 620.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(strings.aboutTitle, onBack)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            FrostedCard(cornerRadius = 22.dp) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.img_maya_avatar_1796470729228),
-                        contentDescription = strings.authAppTitle,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+            item {
+                MayaGlowCard(accentColor = MayaRose) {
+                    Text("Maya AI Companion", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (isPrivacyMode) strings.aboutPrivacyTitle else strings.authAppTitle,
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = if (isPrivacyMode) {
-                            "${strings.memoriesPrivacyRule}\n\n${strings.aboutSecurityBody}\n\n${strings.aboutCompanionPolicyBody}"
-                        } else {
-                            "${strings.aboutAppSubtitle}\n\n${strings.aboutModeNotice}\n\n${strings.aboutFreeNotice}"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Bilingual companion featuring 8 cute calibrated feminine voices, ultra-low-latency Live Voice/Video calls, live web & weather lookup, multi-step screen control, and a one-command storage cache cleaner.",
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
             }
-            FirebaseAiNoticeBanner()
         }
     }
 }
 
 @Composable
-fun PinLockScreen(
-    assistantName: String,
-    biometricEnabled: Boolean = false,
-    onVerifyPin: (String) -> Boolean,
-    onBiometricSuccess: () -> Unit = {}
+fun SetupGuideScreen(
+    onOpenPhoneHub: () -> Unit,
+    onBack: () -> Unit
 ) {
+    BackHandler { onBack() }
     val strings = LocalMayaStrings.current
-    val context = LocalContext.current
-    var pin by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val canUseBiometric = remember(context, biometricEnabled) {
-        biometricEnabled && BiometricManager.from(context).canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_WEAK
-        ) == BiometricManager.BIOMETRIC_SUCCESS
-    }
-
-    fun launchBiometricPrompt() {
-        val activity = context as? FragmentActivity ?: return
-        val executor = ContextCompat.getMainExecutor(context)
-        val prompt = BiometricPrompt(
-            activity,
-            executor,
-            object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    onBiometricSuccess()
-                }
-
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    if (errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON &&
-                        errorCode != BiometricPrompt.ERROR_USER_CANCELED
-                    ) {
-                        errorMsg = errString.toString()
-                    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(strings.setupGuideTitle, onBack)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                MayaGlowCard(accentColor = MayaViolet) {
+                    Text("1. Accessibility Service (One-Command Cache Cleaner & Screen Agent)", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Open Phone Control -> Settings -> Accessibility -> Maya Accessibility Service to let Maya inspect screens, tap, scroll, and automatically sweep app caches without ever touching Clear Data.")
                 }
             }
-        )
-        val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(strings.unlockTitle(assistantName))
-            .setSubtitle(strings.useFingerprintSub)
-            .setNegativeButtonText(strings.usePinBtn)
-            .build()
-        prompt.authenticate(info)
-    }
-
-    LaunchedEffect(canUseBiometric) {
-        if (canUseBiometric) {
-            launchBiometricPrompt()
-        }
-    }
-
-    MayaAtmosphericBackground {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            FrostedCard(
-                modifier = Modifier
-                    .widthIn(max = 380.dp)
-                    .padding(24.dp),
-                cornerRadius = 26.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(44.dp)
-                    )
-                    Text(strings.unlockTitle(assistantName), style = MaterialTheme.typography.headlineSmall)
-                    Text(
-                        text = strings.pinLockSubtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = pin,
-                        onValueChange = {
-                            if (it.length <= 4 && it.all(Char::isDigit)) {
-                                pin = it
-                                errorMsg = null
-                            }
-                        },
-                        label = { Text(strings.pinLockEnterLabel) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pin_lock_input")
-                    )
-                    if (errorMsg != null) {
-                        Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
-                    }
-                    Button(
-                        onClick = {
-                            if (!onVerifyPin(pin)) errorMsg = strings.pinLockWrongPin
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pin_unlock_button")
-                    ) {
-                        Text(strings.pinLockUnlockBtn)
-                    }
-                    if (canUseBiometric) {
-                        OutlinedButton(
-                            onClick = ::launchBiometricPrompt,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("biometric_unlock_button")
-                        ) {
-                            Icon(Icons.Default.Fingerprint, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(strings.pinLockFingerprintBtn)
-                        }
-                    }
+            item {
+                MayaGlowCard(accentColor = MayaCyan) {
+                    Text("2. Microphone & Camera", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Granted on demand when starting Live Voice Calls, Live Video Calls, or Vision Scans.")
+                }
+            }
+            item {
+                Button(onClick = onOpenPhoneHub, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text(strings.phoneHubTitle)
                 }
             }
         }

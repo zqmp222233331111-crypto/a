@@ -2,412 +2,424 @@ package com.example.model
 
 import com.example.data.ai.VoiceFilterPreset
 
+enum class AppLanguage(val code: String, val displayName: String, val localeTag: String) {
+    BANGLA("bn", "বাংলা", "bn-BD"),
+    HINDI("hi", "हिन्दी", "hi-IN"),
+    ENGLISH("en", "English", "en-US");
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: BANGLA
+    }
+}
+
+enum class UserGender(val labelBn: String, val labelHi: String, val labelEn: String) {
+    MALE("ছেলে", "लड़का", "Male"),
+    FEMALE("মেয়ে", "लड़की", "Female"),
+    OTHER("অন্যান্য", "अन्य", "Other");
+
+    companion object {
+        fun fromName(raw: String?): UserGender =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: OTHER
+    }
+}
+
 enum class AssistantPersona(
     val id: String,
-    val displayName: String,
-    val subtitle: String
+    val titleBn: String,
+    val titleHi: String,
+    val titleEn: String,
+    val subtitleBn: String,
+    val subtitleHi: String,
+    val subtitleEn: String,
+    val defaultVoiceId: String
 ) {
-    MAYA("maya", "Maya", "Warm, caring & expressive companion"),
-    FRIDAY("friday", "Friday", "Sharp, structured & productivity-first"),
-    VENOM("venom", "Venom", "Bold, witty, unfiltered & dramatic"),
-    JARVIS("jarvis", "Jarvis", "Polite, analytical & technical strategist");
-
-    companion object {
-        fun fromId(id: String): AssistantPersona =
-            entries.firstOrNull { it.id == id } ?: MAYA
-    }
-}
-
-enum class CompanionLevel(
-    val id: String,
-    val title: String,
-    val summary: String,
-    val requiresAgeGate: Boolean
-) {
-    FRIENDLY(
-        id = "friendly",
-        title = "Friendly",
-        summary = "Warm, caring close friend with direct, judgment-free answers.",
-        requiresAgeGate = false
+    MISTI(
+        id = "misti",
+        titleBn = "মিষ্টি মায়া (স্বাভাবিক)",
+        titleHi = "मिष्टी माया (प्यारी)",
+        titleEn = "Sweet Maya",
+        subtitleBn = "আদুরে, প্রাণবন্ত, হাসিখুশি ও ভীষণ যত্নশীল",
+        subtitleHi = "मीठी, चुलबुली, हंसमुख और केयरिंग",
+        subtitleEn = "Warm, joyful, bubbly and deeply caring",
+        defaultVoiceId = "Leda"
     ),
-    ROMANTIC(
-        id = "romantic",
-        title = "Romantic",
-        summary = "Affectionate partner with playful flirting, sweet jealousy, and warmth.",
-        requiresAgeGate = false
+    SHANTO(
+        id = "shanto",
+        titleBn = "শান্ত ও স্নিগ্ধ",
+        titleHi = "शांत और सौम्य",
+        titleEn = "Calm & Gentle",
+        subtitleBn = "নরম, মমতাময়ী, ধীরস্থির ও আরামদায়ক কণ্ঠ",
+        subtitleHi = "सुकून देने वाली शांत और मधुर आवाज़",
+        subtitleEn = "Soothing, comforting and serene presence",
+        defaultVoiceId = "Achernar"
     ),
-    INTENSE_18_PLUS(
-        id = "intense_18_plus",
-        title = "Intense (18+)",
-        summary = "Deep intimacy and passionate closeness. Requires 18+ age confirmation.",
-        requiresAgeGate = true
+    PRO(
+        id = "pro",
+        titleBn = "স্মার্ট প্রো",
+        titleHi = "स्मार्ट प्रो",
+        titleEn = "Smart Pro",
+        subtitleBn = "চটপটে, বুদ্ধিমতী, স্পষ্ট ও সহায়ক",
+        subtitleHi = "तेज़, समझदार, स्पष्ट और मददगार",
+        subtitleEn = "Crisp, smart, bright and organized",
+        defaultVoiceId = "Laomedeia"
     ),
-    CUSTOM(
-        id = "custom",
-        title = "Custom",
-        summary = "Define your own name, relationship, and custom behavior instructions.",
-        requiresAgeGate = false
+    CHANCHALA(
+        id = "chanchala",
+        titleBn = "চঞ্চলা প্রজাপতি",
+        titleHi = "चंचला तितली",
+        titleEn = "Playful Spark",
+        subtitleBn = "হাস্যরসিক, কিউট দুষ্টুমি ও প্রাণোচ্ছল বন্ধুত্ব",
+        subtitleHi = "चुलबुली, मज़ेदार और प्यारी दोस्ताना बातें",
+        subtitleEn = "Playful, giggly, lively and full of charm",
+        defaultVoiceId = "ZephyrChanchala"
     );
 
     companion object {
-        fun fromId(id: String): CompanionLevel =
-            entries.firstOrNull { it.id == id } ?: FRIENDLY
+        fun fromId(raw: String?): AssistantPersona =
+            entries.firstOrNull {
+                it.id.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: MISTI
     }
 }
 
-enum class VoiceEngineMode(val id: String, val label: String, val description: String) {
-    NORMAL("normal", "Normal", "Fast, natural conversational replies"),
-    AGENTIC("agentic", "Advanced Agentic", "Multi-step reasoning, tools, coding & phone control");
+enum class CompanionLevel(val rawValue: String) {
+    ASSISTANT("assistant"),
+    FRIEND("friend"),
+    BEST_FRIEND("best_friend"),
+    ROMANTIC("romantic"),
+    YOUTUBE_GROWTH("youtube_growth"),
+    CUSTOM("custom");
 
     companion object {
-        fun fromId(id: String): VoiceEngineMode =
-            entries.firstOrNull { it.id == id } ?: AGENTIC
+        fun fromRaw(raw: String?): CompanionLevel =
+            entries.firstOrNull {
+                it.rawValue.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: FRIEND
     }
 }
 
-enum class AppLanguage(val id: String, val label: String, val localeTag: String) {
-    BANGLA("bangla", "বাংলা (Bangla)", "bn-BD"),
-    HINDI("hindi", "हिन्दी (Hindi)", "hi-IN"),
-    ENGLISH("english", "English", "en-US");
+enum class SubAgentRole(val rawId: String) {
+    GENERAL("general"),
+    PLANNER("planner"),
+    CODER("coder"),
+    STUDY("study"),
+    WRITER("writer");
 
     companion object {
-        fun fromId(id: String): AppLanguage = when (id.lowercase()) {
-            "bangla", "banglish" -> BANGLA
-            "hindi", "hinglish" -> HINDI
-            "english" -> ENGLISH
-            else -> BANGLA
-        }
+        fun fromRaw(raw: String?): SubAgentRole =
+            entries.firstOrNull {
+                it.rawId.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: GENERAL
     }
 }
 
-enum class MusicAppChoice(val id: String, val label: String) {
-    YT_MUSIC("yt_music", "YT Music"),
-    SPOTIFY("spotify", "Spotify"),
-    YOUTUBE("youtube", "YouTube");
+enum class VoiceEngineMode(val rawId: String) {
+    GEMINI_NEURAL("gemini_neural"),
+    DEVICE_TTS("device_tts");
 
     companion object {
-        fun fromId(id: String): MusicAppChoice =
-            entries.firstOrNull { it.id == id } ?: YT_MUSIC
+        fun fromRaw(raw: String?): VoiceEngineMode =
+            entries.firstOrNull {
+                it.rawId.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true)
+            } ?: GEMINI_NEURAL
     }
 }
 
-enum class UserGender(val id: String, val label: String) {
-    LADKA("ladka", "Ladka"),
-    LADKI("ladki", "Ladki");
+enum class MusicAppChoice(val packageName: String, val label: String) {
+    YOUTUBE_MUSIC("com.google.android.apps.youtube.music", "YouTube Music"),
+    SPOTIFY("com.spotify.music", "Spotify"),
+    YOUTUBE("com.google.android.youtube", "YouTube");
 
     companion object {
-        fun fromId(id: String): UserGender =
-            entries.firstOrNull { it.id == id } ?: LADKA
-    }
-}
-
-enum class SubAgentRole(
-    val id: String,
-    val title: String,
-    val subtitle: String,
-    val specializationPrompt: String
-) {
-    GENERAL(
-        id = "general",
-        title = "Maya Core Agent",
-        subtitle = "All-in-one companion, daily help, voice & phone control",
-        specializationPrompt = "Act as the primary balanced personal assistant handling chat, memory, and daily tasks."
-    ),
-    CODING_ARCHITECT(
-        id = "coding_architect",
-        title = "Coding & App Architect",
-        subtitle = "Full-stack code, Android Kotlin, debugging, HTML/JS architecture",
-        specializationPrompt = "Prioritize clean, runnable production code, architectural clarity, edge cases, and step-by-step debugging."
-    ),
-    STUDY_RESEARCH(
-        id = "study_research",
-        title = "Research & Study Tutor",
-        subtitle = "Deep topic breakdowns, quizzes, exam prep, concise notes",
-        specializationPrompt = "Explain concepts clearly with examples, structured bullet takeaways, and active-recall practice questions."
-    ),
-    CREATIVE_STUDIO(
-        id = "creative_studio",
-        title = "Creative & Shayari Director",
-        subtitle = "Storytelling, shayari, video/image prompts & scripts",
-        specializationPrompt = "Write vivid, emotionally resonant scripts, poetry, captions, and cinematic creative prompts."
-    ),
-    PHONE_COMMANDER(
-        id = "phone_commander",
-        title = "Phone & Automation Agent",
-        subtitle = "Fast action planner for calls, alarms, emails, SMS & apps",
-        specializationPrompt = "Be ultra-concise and action-oriented: break down commands into concrete phone actions, drafts, or checklists."
-    );
-
-    fun localizedTitle(language: AppLanguage): String = when (language) {
-        AppLanguage.BANGLA -> when (this) {
-            GENERAL -> "মায়া মূল সহায়ক"
-            CODING_ARCHITECT -> "কোডিং ও অ্যাপ স্থপতি"
-            STUDY_RESEARCH -> "গবেষণা ও পড়াশোনার শিক্ষক"
-            CREATIVE_STUDIO -> "সৃজনশীল ও শায়রি পরিচালক"
-            PHONE_COMMANDER -> "ফোন ও অটোমেশন সহায়ক"
-        }
-        AppLanguage.HINDI -> when (this) {
-            GENERAL -> "माया मुख्य सहायक"
-            CODING_ARCHITECT -> "कोडिंग और ऐप आर्किटेक्ट"
-            STUDY_RESEARCH -> "शोध और अध्ययन शिक्षक"
-            CREATIVE_STUDIO -> "रचनात्मक और शायरी निर्देशक"
-            PHONE_COMMANDER -> "फ़ोन और ऑटोमेशन सहायक"
-        }
-        AppLanguage.ENGLISH -> title
-    }
-
-    fun localizedPrompt(language: AppLanguage): String = when (language) {
-        AppLanguage.BANGLA -> when (this) {
-            GENERAL -> "সকল কাজের সুষম ব্যক্তিগত সঙ্গী হিসেবে আন্তরিক কথোপকথন, স্মৃতি রক্ষা এবং দৈনন্দিন কাজে সাহায্য করো।"
-            CODING_ARCHITECT -> "পরিষ্কার ও কার্যকর প্রোগ্রামিং কোড, সঠিক কাঠামো, সূক্ষ্ম ত্রুটি সমাধান এবং সহজ ধাপে সমাধানকে অগ্রাধিকার দাও।"
-            STUDY_RESEARCH -> "যেকোনো বিষয় সহজ উদাহরণ, গোছানো মূল পয়েন্ট এবং অনুশীলন প্রশ্নের মাধ্যমে পরিষ্কারভাবে বোঝাও।"
-            CREATIVE_STUDIO -> "গভীর আবেগময় গল্প, কবিতা, শায়রি, ক্যাপশন এবং কল্পনাপ্রসূত বর্ণনা তৈরি করো।"
-            PHONE_COMMANDER -> "অত্যন্ত সংক্ষিপ্ত ও কাজের কথা বলো এবং নির্দেশ অনুযায়ী দ্রুত ফোনের কাজ, খসড়া বা তালিকা তৈরি করো।"
-        }
-        AppLanguage.HINDI -> when (this) {
-            GENERAL -> "संतुलित व्यक्तिगत साथी के रूप में आत्मीय बातचीत, यादें सहेजने और दैनिक कार्यों में मदद करो।"
-            CODING_ARCHITECT -> "साफ़ और चलने योग्य कोड, स्पष्ट ढाँचा, बारीक त्रुटियाँ और चरणबद्ध समाधान को प्राथमिकता दो।"
-            STUDY_RESEARCH -> "विषयों को सरल उदाहरणों, व्यवस्थित मुख्य बिंदुओं और अभ्यास प्रश्नों के साथ स्पष्ट रूप से समझाओ।"
-            CREATIVE_STUDIO -> "जीवंत, भावनात्मक रूप से गहरी कहानियाँ, कविता, शायरी और रचनात्मक पटकथाएँ लिखो।"
-            PHONE_COMMANDER -> "अत्यंत संक्षिप्त और कार्य-केंद्रित रहो तथा निर्देशों के अनुसार त्वरित फ़ोन कार्य या ड्राफ्ट तैयार करो।"
-        }
-        AppLanguage.ENGLISH -> specializationPrompt
-    }
-
-    companion object {
-        fun fromId(id: String): SubAgentRole =
-            entries.firstOrNull { it.id == id } ?: GENERAL
+        fun fromName(raw: String?): MusicAppChoice =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: YOUTUBE_MUSIC
     }
 }
 
 data class VoiceProfile(
     val id: String,
-    val styleLabel: String,
-    val geminiVoiceName: String,
-    val personaTab: AssistantPersona,
-    val pitch: Float,
-    val speechRate: Float,
+    val apiVoiceName: String,
+    val nameBn: String,
+    val nameHi: String,
+    val nameEn: String,
+    val styleBn: String,
+    val styleHi: String,
+    val styleEn: String,
+    val pitchMultiplier: Float,
+    val speakingRate: Float,
     val filterPreset: VoiceFilterPreset,
-    val vocalCharacterPrompt: String
-)
+    val stylePromptEn: String
+) {
+    fun localizedName(lang: AppLanguage): String = when (lang) {
+        AppLanguage.BANGLA -> nameBn
+        AppLanguage.HINDI -> nameHi
+        AppLanguage.ENGLISH -> nameEn
+    }
 
-object VoiceCatalog {
-    val allVoices: List<VoiceProfile> = listOf(
-        VoiceProfile(
-            id = "Leda",
-            styleLabel = "Sweet young teen",
-            geminiVoiceName = "Leda",
-            personaTab = AssistantPersona.MAYA,
-            pitch = 1.05f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.SWEET_TEEN_SPARKLE,
-            vocalCharacterPrompt = "adorable high-pitched sweet 18-year-old girl, light bubbly cute tone, bright smiling cadence, never deep or heavy"
-        ),
-        VoiceProfile(
-            id = "Achernar",
-            styleLabel = "Soft cute velvet",
-            geminiVoiceName = "Achernar",
-            personaTab = AssistantPersona.MAYA,
-            pitch = 1.04f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.VELVET_SOFT_WHISPER,
-            vocalCharacterPrompt = "ultra-sweet shy delicate young girl speaking tenderly close to the ear with cute soft breaths, never deep or masculine"
-        ),
-        VoiceProfile(
-            id = "Laomedeia",
-            styleLabel = "Bubbly cutie",
-            geminiVoiceName = "Laomedeia",
-            personaTab = AssistantPersona.FRIDAY,
-            pitch = 1.07f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.BUBBLY_CUTE_BOUNCE,
-            vocalCharacterPrompt = "adorable bouncy high-pitched young teen girl, playful cute teasing rhythm and bright happy giggles"
-        ),
-        VoiceProfile(
-            id = "Zephyr",
-            styleLabel = "Crystal sweetie",
-            geminiVoiceName = "Zephyr",
-            personaTab = AssistantPersona.FRIDAY,
-            pitch = 1.05f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.CRYSTAL_JOYFUL_SHINE,
-            vocalCharacterPrompt = "bright crystal-clear cute young girl smiling through every word with crisp upbeat feminine sweetness"
-        ),
-        VoiceProfile(
-            id = "Aoede",
-            styleLabel = "Honey melodic",
-            geminiVoiceName = "Aoede",
-            personaTab = AssistantPersona.MAYA,
-            pitch = 1.06f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.HONEY_MELODIC_WARMTH,
-            vocalCharacterPrompt = "sweet honey-voiced young girlfriend, light bright melodic femininity and tender affectionate pacing"
-        ),
-        VoiceProfile(
-            id = "Autonoe",
-            styleLabel = "Golden sweetheart",
-            geminiVoiceName = "Autonoe",
-            personaTab = AssistantPersona.MAYA,
-            pitch = 1.06f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.RADIANT_SWEET_GLOW,
-            vocalCharacterPrompt = "radiant sweet-hearted cute young girl, light joyful brightness, gentle smiles and genuine closeness"
-        ),
-        VoiceProfile(
-            id = "ZephyrChanchala",
-            styleLabel = "Playful cutie",
-            geminiVoiceName = "Zephyr",
-            personaTab = AssistantPersona.VENOM,
-            pitch = 1.08f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.PLAYFUL_TEASING_SMILE,
-            vocalCharacterPrompt = "playful cute teasing young girl with bubbly joyful charm, cute pouts and bright smiling pauses"
-        ),
-        VoiceProfile(
-            id = "AchernarMoon",
-            styleLabel = "Moonlight cutie",
-            geminiVoiceName = "Achernar",
-            personaTab = AssistantPersona.JARVIS,
-            pitch = 1.05f,
-            speechRate = 1.0f,
-            filterPreset = VoiceFilterPreset.DREAMY_MOONLIGHT_SILK,
-            vocalCharacterPrompt = "dreamy sweet young girl whispering softly and affectionately like quiet moonlight closeness, always light and feminine"
-        )
-    )
-
-    fun byId(id: String): VoiceProfile {
-        val exact = allVoices.firstOrNull { it.id.equals(id, ignoreCase = true) }
-        if (exact != null) return exact
-        val legacyMappedId = when (id.lowercase()) {
-            "pulcherrima", "callirrhoe" -> "ZephyrChanchala"
-            "vindemiatrix", "despina" -> "AchernarMoon"
-            "kore" -> "Aoede"
-            "erinome" -> "Zephyr"
-            else -> "Leda"
-        }
-        return allVoices.first { it.id == legacyMappedId }
+    fun localizedStyle(lang: AppLanguage): String = when (lang) {
+        AppLanguage.BANGLA -> styleBn
+        AppLanguage.HINDI -> styleHi
+        AppLanguage.ENGLISH -> styleEn
     }
 }
 
-data class LearnedTask(
-    val id: String,
-    val title: String,
-    val stepsText: String,
-    val tag: String,
-    val promptTemplate: String
-)
-
-object BuiltInTasks {
-    val defaultTasks = listOf(
-        LearnedTask(
-            id = "ask_gemini",
-            title = "Ask Gemini",
-            stepsText = "8 steps • Q&A • built-in",
-            tag = "Q&A",
-            promptTemplate = "Help me answer a detailed question clearly and step by step: "
+object VoiceCatalog {
+    /**
+     * Curated catalog of 8 genuinely cute, sweet, bright, youthful female voices.
+     * Every profile pairs a bright female neural speaker with calibrated WSOLA pitch shifting
+     * and distortion-free formant silk EQ so live calls & chat playback sound clear and distinct.
+     */
+    val cuteFemaleVoices: List<VoiceProfile> = listOf(
+        VoiceProfile(
+            id = "Leda",
+            apiVoiceName = "Leda",
+            nameBn = "১. লেদা · মিষ্টি পরী",
+            nameHi = "1. लेदा · स्वीट परी",
+            nameEn = "1. Leda · Sweet Pixie",
+            styleBn = "খুব কিউট, আদুরে ও ঝলমলে তরুণী কণ্ঠ",
+            styleHi = "बहुत प्यारी, क्यूट और चमकदार आवाज़",
+            styleEn = "Ultra-cute, youthful, bubbly pixie voice",
+            pitchMultiplier = 1.19f,
+            speakingRate = 1.03f,
+            filterPreset = VoiceFilterPreset.LEDA_SWEET,
+            stylePromptEn = "Speak with a super cute, youthful, bright, bubbly, sweet feminine tone full of gentle smile and warmth."
         ),
-        LearnedTask(
-            id = "ask_chatgpt",
-            title = "Second Opinion Q&A",
-            stepsText = "8 steps • Q&A • built-in",
-            tag = "Compare",
-            promptTemplate = "Give me a structured second-opinion breakdown on: "
+        VoiceProfile(
+            id = "Achernar",
+            apiVoiceName = "Achernar",
+            nameBn = "২. আচেনার · পাপড়ি কণ্ঠ",
+            nameHi = "2. आचेनार · कोमल कली",
+            nameEn = "2. Achernar · Velvet Petal",
+            styleBn = "নরম মখমলে, লাজুক মিষ্টি ও আদুরে",
+            styleHi = "नरम मखमली, मीठी और प्यारी आवाज़",
+            styleEn = "Soft, velvety, gentle sweet young-woman voice",
+            pitchMultiplier = 1.15f,
+            speakingRate = 0.98f,
+            filterPreset = VoiceFilterPreset.ACHERNAR_SOFT,
+            stylePromptEn = "Speak in a delicate, velvety, soft sweet feminine voice with tender affection and crystal-clear diction."
         ),
-        LearnedTask(
-            id = "gemini_video",
-            title = "gemini video",
-            stepsText = "16 steps • video prompt • built-in",
-            tag = "Video Prompt",
-            promptTemplate = "Write a cinematic AI video prompt (camera angle, lighting, motion, mood) for: "
+        VoiceProfile(
+            id = "Laomedeia",
+            apiVoiceName = "Laomedeia",
+            nameBn = "৩. লাওমেডিয়া · হাসিখুশি",
+            nameHi = "3. लाओमेडिया · हंसमुख",
+            nameEn = "3. Laomedeia · Cheerful Blossom",
+            styleBn = "চটপটে, প্রাণোচ্ছল ও মধুর সুরেলা কণ্ঠ",
+            styleHi = "खिलखिलाती, मधुर और ऊर्जावान लड़कियों वाली आवाज़",
+            styleEn = "Bright, cheerful, melodic anime-sweet tone",
+            pitchMultiplier = 1.17f,
+            speakingRate = 1.04f,
+            filterPreset = VoiceFilterPreset.LAOMEDEIA_CHEERFUL,
+            stylePromptEn = "Speak in a bright, upbeat, cheerful, sweet youthful girl voice with musical intonation."
         ),
-        LearnedTask(
-            id = "gemini_image",
-            title = "gemini image",
-            stepsText = "17 steps • image prompt • built-in",
-            tag = "Image Prompt",
-            promptTemplate = "Create a high-detail AI image generation prompt with lighting and style for: "
+        VoiceProfile(
+            id = "Zephyr",
+            apiVoiceName = "Zephyr",
+            nameBn = "৪. জেফির · স্নিগ্ধ বাতাস",
+            nameHi = "4. ज़ेफ़िर · मधुर हवा",
+            nameEn = "4. Zephyr · Honey Breeze",
+            styleBn = "স্বচ্ছ, মিষ্টি ও রোদেলা বন্ধুসুলভ কণ্ঠ",
+            styleHi = "साफ़, मीठी और प्यारी दोस्ताना आवाज़",
+            styleEn = "Sunny, crystal-clear, sweet best-friend voice",
+            pitchMultiplier = 1.13f,
+            speakingRate = 1.00f,
+            filterPreset = VoiceFilterPreset.ZEPHYR_BREEZE,
+            stylePromptEn = "Speak with a light, sunny, crystal-clear and sweet friendly feminine voice."
         ),
-        LearnedTask(
-            id = "chatgpt_image",
-            title = "chatgpt image",
-            stepsText = "14 steps • image prompt • built-in",
-            tag = "Illustration",
-            promptTemplate = "Design an artistic illustration prompt with composition and color palette for: "
+        VoiceProfile(
+            id = "Aoede",
+            apiVoiceName = "Aoede",
+            nameBn = "৫. আওয়েদে · সুরেলা মায়া",
+            nameHi = "5. आओएदे · सुरीली माया",
+            nameEn = "5. Aoede · Lyrical Charm",
+            styleBn = "সঙ্গীতময়, মার্জিত ও কোমল স্নেহময়ী",
+            styleHi = "सुरीली, शालीन और बेहद मीठी आवाज़",
+            styleEn = "Poetic, lyrical, sweet melodic feminine voice",
+            pitchMultiplier = 1.11f,
+            speakingRate = 0.99f,
+            filterPreset = VoiceFilterPreset.AOEDE_LYRICAL,
+            stylePromptEn = "Speak in a sweet, lyrical, expressive feminine voice with warm affection."
+        ),
+        VoiceProfile(
+            id = "Autonoe",
+            apiVoiceName = "Autonoe",
+            nameBn = "৬. অটোনো · প্রফুল্ল",
+            nameHi = "6. ओटोनो · प्रफुल्ल",
+            nameEn = "6. Autonoe · Radiant Glow",
+            styleBn = "উচ্ছল, ঝকঝকে ও হাস্যোজ্জ্বল তরুণী",
+            styleHi = "जीवंत, खनकती और खुशमिज़ाज़ मीठी आवाज़",
+            styleEn = "Radiant, sparkling, cheerful girl voice",
+            pitchMultiplier = 1.14f,
+            speakingRate = 1.02f,
+            filterPreset = VoiceFilterPreset.AUTONOE_RADIANT,
+            stylePromptEn = "Speak with a radiant, sparkling, joyful, sweet feminine tone."
+        ),
+        VoiceProfile(
+            id = "ZephyrChanchala",
+            apiVoiceName = "Zephyr",
+            nameBn = "৭. চঞ্চলা · কিউট দুষ্টু",
+            nameHi = "7. चंचला · चुलबुली",
+            nameEn = "7. Chanchala · Cute Spark",
+            styleBn = "অত্যন্ত আদুরে, খিলখিলে ও প্রাণবন্ত",
+            styleHi = "सुपर क्यूट, चुलबुली और खनकती आवाज़",
+            styleEn = "Extra-cute, high-sparkle, playful anime-style girl voice",
+            pitchMultiplier = 1.23f,
+            speakingRate = 1.05f,
+            filterPreset = VoiceFilterPreset.CHANCHALA_SPARK,
+            stylePromptEn = "Speak like an extra cute, lively, playful young girl with sparkling smiles and crisp cheerful charm."
+        ),
+        VoiceProfile(
+            id = "AchernarMoon",
+            apiVoiceName = "Achernar",
+            nameBn = "৮. চাঁদনী · জোছনা রাত",
+            nameHi = "8. चांदनी · मूनलाइट",
+            nameEn = "8. Moonbeam · Midnight Velvet",
+            styleBn = "গভীর রাতের স্নিগ্ধ, মায়াবী ও কোমল আদর",
+            styleHi = "चांदनी रात जैसी कोमल, प्यारी और शांत आवाज़",
+            styleEn = "Dreamy, tender, sweet lullaby-soft feminine voice",
+            pitchMultiplier = 1.12f,
+            speakingRate = 0.97f,
+            filterPreset = VoiceFilterPreset.MOONBEAM_DREAMY,
+            stylePromptEn = "Speak in a gentle, dreamy, soothing, affectionate feminine voice, soft like moonlight."
         )
     )
-}
 
-data class SkillPlaybook(
-    val id: String,
-    val title: String,
-    val category: String,
-    val description: String,
-    val promptTemplate: String
-)
+    val allVoices: List<VoiceProfile> get() = cuteFemaleVoices
 
-object BuiltInPlaybooks {
-    val defaults = listOf(
-        SkillPlaybook(
-            id = "morning_briefing",
-            title = "Morning Briefing",
-            category = "Productivity",
-            description = "Weather summary, top 3 priorities, motivational line & reminder check.",
-            promptTemplate = "Give me a crisp morning briefing with 3 focus priorities, energy boost, and quick routine tips for: "
-        ),
-        SkillPlaybook(
-            id = "smart_email_writer",
-            title = "Smart Email Writer",
-            category = "Communication",
-            description = "Writes a clean professional or friendly email with Subject & Body.",
-            promptTemplate = "Write a clear, polite email with a Subject line and short Body for this situation: "
-        ),
-        SkillPlaybook(
-            id = "code_bug_hunter",
-            title = "Code & Bug Reviewer",
-            category = "Coding",
-            description = "Finds root causes, security issues, and clean Kotlin/JS fixes.",
-            promptTemplate = "Review this problem or code snippet, find bugs, and write a clean fixed version: "
-        ),
-        SkillPlaybook(
-            id = "exam_flashcards",
-            title = "Exam Flashcard Maker",
-            category = "Study",
-            description = "Turns any chapter or topic into 5 crisp Q&A flashcards.",
-            promptTemplate = "Create 5 crisp active-recall flashcards (Question + concise Answer) on: "
-        )
-    )
+    fun findVoice(id: String?): VoiceProfile {
+        if (id.isNullOrBlank()) return cuteFemaleVoices.first()
+        return cuteFemaleVoices.firstOrNull {
+            it.id.equals(id, ignoreCase = true) ||
+                it.apiVoiceName.equals(id, ignoreCase = true)
+        } ?: cuteFemaleVoices.first()
+    }
 }
 
 data class UserSettings(
-    val userName: String = "Friend",
-    val userGender: UserGender = UserGender.LADKA,
-    val phoneNumber: String = "",
-    val musicApp: MusicAppChoice = MusicAppChoice.YT_MUSIC,
-    val favoriteSong: String = "Kesariya",
-    val assistantName: String = "Maya",
-    val persona: AssistantPersona = AssistantPersona.MAYA,
-    val voiceEngineMode: VoiceEngineMode = VoiceEngineMode.AGENTIC,
-    val selectedVoiceId: String = "Leda",
-    val companionLevel: CompanionLevel = CompanionLevel.FRIENDLY,
-    val intenseAgeConfirmed: Boolean = false,
     val language: AppLanguage = AppLanguage.BANGLA,
-    val autoMemoryEnabled: Boolean = true,
-    val batterySaverEnabled: Boolean = false,
-    val appLockEnabled: Boolean = false,
-    val appLockPin: String = "",
-    val biometricLockEnabled: Boolean = false,
-    val activeSubAgentId: String = SubAgentRole.GENERAL.id,
+    val userName: String = "",
+    val userGender: UserGender = UserGender.OTHER,
+    val userBio: String = "",
+    val assistantName: String = "মায়া",
+    val assistantCallName: String = "বন্ধু",
+    val persona: AssistantPersona = AssistantPersona.MISTI,
+    val companionLevel: CompanionLevel = CompanionLevel.FRIEND,
+    val customRelationship: String = "",
+    val customDescription: String = "",
+    val activeSubAgent: SubAgentRole = SubAgentRole.GENERAL,
+    val voiceId: String = "Leda",
+    val voicePitch: Float = 1.19f,
+    val voiceSpeed: Float = 1.03f,
+    val voiceEngineMode: VoiceEngineMode = VoiceEngineMode.GEMINI_NEURAL,
+    val preferredMusicApp: MusicAppChoice = MusicAppChoice.YOUTUBE_MUSIC,
     val weatherCity: String = "Dhaka",
     val darkThemeOverride: Boolean? = null,
-    val geminiApiKey: String = "",
+    val batterySaver: Boolean = false,
+    val biometricLock: Boolean = false,
+    val appLockEnabled: Boolean = false,
     val setupCompleted: Boolean = false,
-    val customRelationship: String = "",
-    val customDescription: String = ""
+    val customApiKey: String = "",
+    val youtubeChannelUrl: String = "",
+    val youtubeChannelId: String = "",
+    val youtubeChannelTitle: String = "",
+    val youtubeNiche: String = "",
+    val youtubeOAuthConnected: Boolean = false
+)
+
+data class YouTubeVideoSummary(
+    val videoId: String,
+    val title: String,
+    val publishedAt: String = "",
+    val viewsText: String = "",
+    val descriptionSnippet: String = "",
+    val tags: List<String> = emptyList(),
+    val categoryId: String = "22",
+    val privacyStatus: String = "public"
+)
+
+data class YouTubeChannelInsight(
+    val channelId: String,
+    val channelTitle: String,
+    val channelUrl: String,
+    val subscriberSummary: String = "",
+    val descriptionSnippet: String = "",
+    val recentVideos: List<YouTubeVideoSummary> = emptyList(),
+    val isOAuthAuthenticated: Boolean = false,
+    val lastSyncedMs: Long = System.currentTimeMillis()
 )
 
 data class WeatherSummary(
-    val city: String = "Dhaka",
-    val temperatureC: String = "—",
-    val condition: String = "No data",
-    val isLoading: Boolean = false
+    val city: String,
+    val temperatureC: Double,
+    val feelsLikeC: Double,
+    val humidityPercent: Int,
+    val windKmh: Double,
+    val condition: String,
+    val rawCode: Int = 0
 )
+
+data class LearnedTask(
+    val id: String = "",
+    val name: String = "",
+    val triggerPhrase: String = "",
+    val actionSummary: String = "",
+    val isBuiltIn: Boolean = false
+)
+
+data class SkillPlaybook(
+    val id: String = "",
+    val title: String = "",
+    val category: String = "",
+    val instruction: String = "",
+    val isEnabled: Boolean = true
+)
+
+object BuiltInTasks {
+    fun list(lang: AppLanguage): List<LearnedTask> = when (lang) {
+        AppLanguage.BANGLA -> listOf(
+            LearnedTask("t_cache", "সব অ্যাপ ক্যাশ ক্লিয়ার", "সব অ্যাপের ক্যাশ পরিষ্কার করো", "সিস্টেমে ইনস্টল থাকা অ্যাপগুলোর ক্যাশ নিরাপদে পরিষ্কার করে", true),
+            LearnedTask("t_weather", "লাইভ আবহাওয়া আপডেট", "আজকের আবহাওয়া কেমন", "বাংলা/ইংরেজি শহর ও জেলা অনুযায়ী রিয়েল-টাইম আবহাওয়া আনে", true),
+            LearnedTask("t_alarm", "সকালের অ্যালার্ম সেট", "সকাল ৬টায় অ্যালার্ম দাও", "ভয়েস বা চ্যাট থেকে সরাসরি অ্যালার্ম/টাইমার সেট করে", true),
+            LearnedTask("t_wa", "হোয়াটসঅ্যাপ ও মেসেজ", "হোয়াটসঅ্যাপে মেসেজ পাঠাও", "অ্যাপ খুলে অটোনোমাসভাবে ধাপে ধাপে টাইপ ও ট্যাপ করে", true),
+            LearnedTask("t_flashlight", "টর্চলাইট কন্ট্রোল", "ফ্ল্যাশলাইট জ্বালাও/নেভাও", "এক কমান্ডেই ফোনের টর্চ অন বা অফ করে", true),
+            LearnedTask("t_news", "লাইভ সংবাদ ও সার্চ", "আজকের তাজা খবর বলো", "ওয়েব সার্চ ও নিউজ ফিড থেকে রিয়েল-টাইম তথ্য আনে", true)
+        )
+        AppLanguage.HINDI -> listOf(
+            LearnedTask("t_cache", "सभी ऐप कैश साफ़", "सभी ऐप्स का कैश क्लियर करो", "इंस्टॉल्ड ऐप्स का कैश सुरक्षित रूप से साफ़ करती है", true),
+            LearnedTask("t_weather", "लाइव मौसम अपडेट", "आज का मौसम कैसा है", "शहर व ज़िले के अनुसार रीयल-टाइम मौसम लाती है", true),
+            LearnedTask("t_alarm", "अलार्म और टाइमर", "सुबह 6 बजे का अलार्म लगाओ", "सीधे अलार्म और काउंटडाउन टाइमर सेट करती है", true),
+            LearnedTask("t_wa", "ऑटोनॉमस ऐप एक्शन", "व्हाट्सएप खोलकर मैसेज भेजो", "स्क्रीन देखकर स्टेप-बाय-स्टेप टैप व टाइप करती है", true),
+            LearnedTask("t_flashlight", "टॉर्च कंट्रोल", "फ्लैशलाइट चालू/बंद करो", "फ़ोन की फ्लैशलाइट तुरंत कंट्रोल करती है", true),
+            LearnedTask("t_news", "लाइव वेब सर्च", "आज की ताज़ा खबरें बताओ", "वेब और न्यूज़ से ताज़ा जानकारी लाती है", true)
+        )
+        AppLanguage.ENGLISH -> listOf(
+            LearnedTask("t_cache", "One-Tap Cache Cleaner", "Clear all app caches", "Safely clears cache across installed apps without clearing data", true),
+            LearnedTask("t_weather", "Live Local Weather", "What's the weather today", "Fetches real-time weather by city or district", true),
+            LearnedTask("t_alarm", "Alarm & Timer", "Set alarm for 6 AM", "Sets native phone alarms and timers directly", true),
+            LearnedTask("t_wa", "Multi-Step Screen Agent", "Open WhatsApp and message", "Inspects screen, taps, scrolls, and types end-to-end", true),
+            LearnedTask("t_flashlight", "Flashlight Control", "Turn flashlight on/off", "Toggles device camera torch instantly", true),
+            LearnedTask("t_news", "Live Web & News Search", "Search latest news today", "Pulls real-time headlines and facts online", true)
+        )
+    }
+}
+
+object BuiltInPlaybooks {
+    fun list(lang: AppLanguage): List<SkillPlaybook> = when (lang) {
+        AppLanguage.BANGLA -> listOf(
+            SkillPlaybook("pb_care", "দৈনন্দিন যত্ন ও খোঁজখবর", "সহচরী", "প্রতিটি কথার শুরুতে নাম ধরে স্নেহময়ভাবে খোঁজ নেবে এবং চাপ কম থাকলে মজার টিপস দেবে।", true),
+            SkillPlaybook("pb_auto", "স্মার্ট ক্যাশ ক্লিনার গাইড", "ফোন কন্ট্রোল", "ইউজার স্টোরেজ বা স্পিড নিয়ে বললে ধাপে ধাপে ব্যাকগ্রাউন্ডে সব অ্যাপের ক্যাশ পরিষ্কার করবে।", true),
+            SkillPlaybook("pb_study", "সহজ ব্যাখ্যা ও নোট", "স্টাডি", "জটিল বিষয়কে ছোট পয়েন্টে ও বাংলা/হিংলিশ উদাহরণে বুঝিয়ে বলবে।", true)
+        )
+        AppLanguage.HINDI -> listOf(
+            SkillPlaybook("pb_care", "प्यारी केयरिंग रूटीन", "कम्पैनियन", "बातचीत में नाम लेकर प्यार से हालचाल पूछेगी और पॉजिटिव मूड बनाए रखेगी।", true),
+            SkillPlaybook("pb_auto", "स्मार्ट कैश क्लीनर", "फोन कंट्रोल", "स्टोरेज या स्लो होने पर एक बार कहने से ही सुरक्षित कैश क्लीन करेगी।", true),
+            SkillPlaybook("pb_study", "आसान स्टडी गाइड", "स्टडी", "कठिन विषयों को आसान उदाहरणों और छोटे पॉइंट्स में समझाएगी।", true)
+        )
+        AppLanguage.ENGLISH -> listOf(
+            SkillPlaybook("pb_care", "Warm Caring Companion", "Companion", "Greets warmly by name, remembers preferences, and checks in naturally.", true),
+            SkillPlaybook("pb_auto", "Safe Cache Sweep", "Device Control", "Runs the cancellable Storage Cache cleaner across user apps safely.", true),
+            SkillPlaybook("pb_study", "Bite-Sized Explanations", "Study", "Breaks complex questions down with clear intuition and examples.", true)
+        )
+    }
+}

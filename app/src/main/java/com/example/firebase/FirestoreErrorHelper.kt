@@ -14,17 +14,20 @@ enum class OperationType(val value: String) {
     DELETE("delete"),
     LIST("list"),
     GET("get"),
-    WRITE("write"),
+    WRITE("write")
 }
 
-fun handleFirestoreError(exception: Throwable, operationType: OperationType, path: String?): String {
+fun handleFirestoreError(
+    exception: Throwable,
+    operationType: OperationType,
+    path: String?
+): String {
     val causes = generateSequence(exception) { it.cause }
     val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
     val currentUser = Firebase.auth.currentUser
-
     val providerInfoList = currentUser?.providerData?.map { provider ->
         JSONObject().apply {
             put("providerId", provider.providerId)

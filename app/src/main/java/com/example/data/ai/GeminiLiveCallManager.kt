@@ -92,6 +92,9 @@ class GeminiLiveCallManager(
     private val _uiState = MutableStateFlow(LiveCallUiState())
     val uiState: StateFlow<LiveCallUiState> = _uiState.asStateFlow()
 
+    private val _speechAmplitude = MutableStateFlow(0f)
+    val speechAmplitude: StateFlow<Float> = _speechAmplitude.asStateFlow()
+
     private val callScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var audioRecordJob: Job? = null
     private var firebaseReceiveJob: Job? = null
@@ -383,6 +386,8 @@ class GeminiLiveCallManager(
         decl("type_text", "Type into active text box", mapOf("text" to "Text"))
         decl("scroll_screen", "Scroll screen", mapOf("direction" to "up or down"))
         decl("navigate_back", "Press Back")
+        decl("perform_avatar_action", "Animate 3D Maya avatar action or custom pose", mapOf("action" to "wave, dance, sit, bow, spin, salute, heart, nod, think, shy, happy, sad, walk, custom_pose", "custom_pose_json" to "Optional joint angles JSON"))
+        decl("wear_outfit_step_by_step", "Dress 3D Maya step-by-step in saree/kurti/lehenga/blazer/dress", mapOf("outfit_query" to "Outfit name or style"))
     }
 
     private fun setupAudioRouting(speakerOn: Boolean) {
@@ -478,8 +483,28 @@ class GeminiLiveCallManager(
             state = streamingFilterState
         )
         if (filtered.isNotEmpty()) {
+            _speechAmplitude.value = computeChunkAmplitude(filtered)
             audioTrack?.write(filtered, 0, filtered.size)
         }
+    }
+
+    private fun computeChunkAmplitude(pcm16: ByteArray): Float {
+        val sampleCount = pcm16.size / 2
+        if (sampleCount <= 0) return 0f
+        var sumSq = 0.0
+        val step = (sampleCount / 64).coerceAtLeast(1)
+        var n = 0
+        var i = 0
+        while (i < sampleCount) {
+            val lo = pcm16[i * 2].toInt() and 0xFF
+            val hi = pcm16[i * 2 + 1].toInt()
+            val sample = ((hi shl 8) or lo).toShort().toDouble() / 32768.0
+            sumSq += sample * sample
+            n++
+            i += step
+        }
+        val rms = kotlin.math.sqrt(sumSq / n.coerceAtLeast(1)).toFloat()
+        return (rms * 3.5f).coerceIn(0f, 1f)
     }
 
     private fun flushFilteredTail() {
@@ -488,10 +513,12 @@ class GeminiLiveCallManager(
         if (tail.isNotEmpty()) {
             audioTrack?.write(tail, 0, tail.size)
         }
+        _speechAmplitude.value = 0f
     }
 
     private fun handleModelInterrupted() {
         streamingFilterState.reset()
+        _speechAmplitude.value = 0f
         MayaLiveOverlayBridge.update(OverlayOrbState.LISTENING, "")
         runCatching {
             audioTrack?.pause()
@@ -558,6 +585,7 @@ class GeminiLiveCallManager(
             am.mode = AudioManager.MODE_NORMAL
         }
         streamingFilterState.reset()
+        _speechAmplitude.value = 0f
         MayaLiveOverlayBridge.hide()
 
         runCatching { context.stopService(Intent(context, MayaLiveCallService::class.java)) }

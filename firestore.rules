@@ -194,5 +194,38 @@ service cloud.firestore {
         allow create: if isOwner(userId) && isValidNotification(request.resource.data);
       }
     }
+
+    function isValidWardrobeItem(data) {
+      return data.keys().hasAll([
+          'creatorUid', 'name', 'category', 'modelUrl', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'creatorUid', 'creatorName', 'name', 'category', 'description',
+          'modelUrl', 'dressingStepsPipe', 'isPublic', 'createdAt', 'updatedAt'
+        ])
+        && data.creatorUid == request.auth.uid
+        && (!('creatorName' in data) || isValidString(data.creatorName, 80))
+        && isNonEmptyString(data.name, 120)
+        && data.category in ['saree', 'kurti', 'lehenga', 'casual', 'western', 'evening', 'custom']
+        && (!('description' in data) || isValidString(data.description, 600))
+        && isNonEmptyString(data.modelUrl, 800)
+        && (!('dressingStepsPipe' in data) || isValidString(data.dressingStepsPipe, 800))
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /wardrobe/{itemId} {
+      allow read: if isSignedIn()
+        && (resource.data.isPublic == true || resource.data.creatorUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidWardrobeItem(request.resource.data);
+      allow update: if isSignedIn()
+        && resource.data.creatorUid == request.auth.uid
+        && isValidWardrobeItem(request.resource.data)
+        && request.resource.data.creatorUid == resource.data.creatorUid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isSignedIn() && resource.data.creatorUid == request.auth.uid;
+    }
   }
 }
+

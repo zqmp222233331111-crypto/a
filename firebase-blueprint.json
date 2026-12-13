@@ -121,6 +121,24 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "appName", "title", "createdAt", "updatedAt"]
+    },
+    "WardrobeItem": {
+      "title": "WardrobeItem",
+      "description": "Shared multi-creator 3D avatar wardrobe outfit and step-by-step dressing sequence.",
+      "type": "object",
+      "properties": {
+        "creatorUid": { "type": "string" },
+        "creatorName": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "modelUrl": { "type": "string" },
+        "dressingStepsPipe": { "type": "string" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorUid", "name", "category", "modelUrl", "isPublic", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -151,6 +169,10 @@
     "/users/{userId}/notifications/{notifId}": {
       "schema": { "$ref": "#/entities/NotificationRecord" },
       "description": "Per-user notification summaries."
+    },
+    "/wardrobe/{itemId}": {
+      "schema": { "$ref": "#/entities/WardrobeItem" },
+      "description": "Community-shared 3D outfits and sarees for YouTube creators."
     }
   }
 }

@@ -89,6 +89,7 @@ object EmotionalExpressionPrompt {
             |- For real-time weather, news, prices, live web lookup, or webpage reading: ALWAYS use `get_live_weather`, `live_web_search`, or `fetch_webpage_text` — NEVER guess live facts.
             |- For multi-step phone UI automation (inside YouTube Studio, WhatsApp, Chrome, Settings, etc.): call `open_app` / `open_youtube_studio` / `open_settings` -> `wait_and_inspect_screen(delay_ms=950)` -> `tap_screen` / `tap_at` / `type_text` / `scroll_screen` -> verify with `wait_and_inspect_screen` until finished.
             |- For clearing all app caches at once, call `clear_all_app_caches()` immediately.
+            |- 3D CREATOR AVATAR & STEP-BY-STEP WARDROBE: You have a real 3D body & Wardrobe Studio! Whenever the user asks you to wave, dance, sit, bow, twirl, heart pose, walk, salute, think, or perform ANY custom body pose, IMMEDIATELY call `perform_avatar_action(...)` (use `custom_pose_json` if a unique pose is requested). Whenever asked to wear a saree, kurti, lehenga, dress, blazer, or change clothes, ALWAYS call `wear_outfit_step_by_step(...)` so your avatar changes realistically through the 4-stage modest dressing room sequence.
         """.trimMargin()
 
         val liveAudioGuidance = if (isLiveCall) {

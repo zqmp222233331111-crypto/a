@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AssistChip
@@ -53,6 +55,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -64,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ai.LiveCallStatus
 import com.example.model.CompanionLevel
 import com.example.model.VoiceCatalog
+import com.example.ui.components.AvatarStageView
 import com.example.ui.components.MayaGlowCard
 import com.example.ui.components.MayaOrbVisualizer
 import com.example.ui.components.SectionHeaderRow
@@ -79,7 +83,8 @@ fun HomeScreen(
     onNavigateToChat: () -> Unit,
     onOpenVoiceStudio: () -> Unit,
     onOpenPhoneHub: () -> Unit,
-    onOpenCompanionMode: () -> Unit = {}
+    onOpenCompanionMode: () -> Unit = {},
+    onOpenCreatorStudio: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalMayaStrings.current
@@ -90,10 +95,13 @@ fun HomeScreen(
     val cacheProgress by viewModel.cacheProgress.collectAsStateWithLifecycle()
     val isSending by viewModel.isChatSending.collectAsStateWithLifecycle()
     val banner by viewModel.statusBanner.collectAsStateWithLifecycle()
+    val avatarState by viewModel.avatarStudioState.collectAsStateWithLifecycle()
+    val speechAmp by viewModel.speechAmplitude.collectAsStateWithLifecycle()
 
     var quickPrompt by remember { mutableStateOf("") }
     var cityInput by remember(settings.weatherCity) { mutableStateOf(settings.weatherCity) }
     var pendingVideoStart by remember { mutableStateOf(false) }
+    var showMini3dInCall by remember { mutableStateOf(false) }
 
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -208,20 +216,55 @@ fun HomeScreen(
                         }
                     )
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
 
-                    MayaOrbVisualizer(
-                        isActive = callState.status == LiveCallStatus.CONNECTED,
-                        isConnecting = callState.status == LiveCallStatus.CONNECTING,
-                        size = 148.dp,
-                        onClick = {
-                            if (callState.status == LiveCallStatus.IDLE || callState.status == LiveCallStatus.ERROR) {
-                                requestStartCall(withVideo = false)
-                            } else {
-                                viewModel.endLiveCall()
-                            }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = !showMini3dInCall,
+                            onClick = { showMini3dInCall = false },
+                            label = { Text("অর্ব") }
+                        )
+                        FilterChip(
+                            selected = showMini3dInCall,
+                            onClick = { showMini3dInCall = true },
+                            label = { Text("৩ডি মায়া") },
+                            modifier = Modifier.testTag("home_toggle_3d_avatar")
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    if (showMini3dInCall) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                        ) {
+                            AvatarStageView(
+                                avatarState = avatarState,
+                                speechAmplitude = speechAmp,
+                                showOverlayLabels = false,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
-                    )
+                    } else {
+                        MayaOrbVisualizer(
+                            isActive = callState.status == LiveCallStatus.CONNECTED,
+                            isConnecting = callState.status == LiveCallStatus.CONNECTING,
+                            size = 148.dp,
+                            onClick = {
+                                if (callState.status == LiveCallStatus.IDLE || callState.status == LiveCallStatus.ERROR) {
+                                    requestStartCall(withVideo = false)
+                                } else {
+                                    viewModel.endLiveCall()
+                                }
+                            }
+                        )
+                    }
 
                     if (callState.userTranscript.isNotBlank() || callState.modelTranscript.isNotBlank()) {
                         Spacer(Modifier.height(10.dp))
@@ -312,6 +355,47 @@ fun HomeScreen(
                                 Text(strings.startVideoCall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // 1B. Featured 3D Creator Studio & Step-by-Step Wardrobe Card
+        item {
+            MayaGlowCard(
+                accentColor = MayaRose,
+                onClick = onOpenCreatorStudio,
+                modifier = Modifier.testTag("home_creator_studio_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Filled.ViewInAr, contentDescription = null, tint = MayaRose, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = strings.creatorStudioTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = strings.creatorStudioSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = onOpenCreatorStudio,
+                        modifier = Modifier.testTag("home_open_creator_studio_btn")
+                    ) {
+                        Text("খুলুন", maxLines = 1)
                     }
                 }
             }

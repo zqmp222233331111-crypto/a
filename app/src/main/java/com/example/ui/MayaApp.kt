@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
@@ -85,6 +86,7 @@ import com.example.ui.screens.BrowserHelperScreen
 import com.example.ui.screens.ChatScreen
 import com.example.ui.screens.CodingStudioScreen
 import com.example.ui.screens.CompanionModeScreen
+import com.example.ui.screens.CreatorStudioScreen
 import com.example.ui.screens.GitHubConnectorScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MayaSetupFlowScreen
@@ -114,6 +116,7 @@ object MayaRoutes {
     const val BACKUP_RESTORE = "backup_restore"
     const val NOTIFICATIONS_READER = "notifications_reader"
     const val GITHUB_CONNECTOR = "github_connector"
+    const val CREATOR_STUDIO = "creator_studio"
     const val VOICE_STUDIO = "voice_studio"
     const val COMPANION_MODE = "companion_mode"
     const val PROFILE_IDENTITY = "profile_identity"
@@ -208,6 +211,7 @@ fun MayaMainApp(
                     Spacer(Modifier.height(6.dp))
 
                     val drawerItems = listOf(
+                        Triple(MayaRoutes.CREATOR_STUDIO, strings.creatorStudioTitle, Icons.Filled.ViewInAr),
                         Triple(MayaRoutes.VOICE_STUDIO, strings.voiceStudioTitle, Icons.Filled.RecordVoiceOver),
                         Triple(MayaRoutes.COMPANION_MODE, strings.companionModeTitle, Icons.Filled.Favorite),
                         Triple(MayaRoutes.PHONE_HUB, strings.phoneHubTitle, Icons.Filled.CleaningServices),
@@ -354,7 +358,8 @@ private fun MayaNavHost(
                 onNavigateToChat = { onNavigate(MayaRoutes.CHAT) },
                 onOpenVoiceStudio = { onNavigate(MayaRoutes.VOICE_STUDIO) },
                 onOpenPhoneHub = { onNavigate(MayaRoutes.PHONE_HUB) },
-                onOpenCompanionMode = { onNavigate(MayaRoutes.COMPANION_MODE) }
+                onOpenCompanionMode = { onNavigate(MayaRoutes.COMPANION_MODE) },
+                onOpenCreatorStudio = { navController.navigate(MayaRoutes.CREATOR_STUDIO) }
             )
         }
         composable(MayaRoutes.CHAT) {
@@ -389,6 +394,9 @@ private fun MayaNavHost(
         }
         composable(MayaRoutes.GITHUB_CONNECTOR) {
             GitHubConnectorScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
+        }
+        composable(MayaRoutes.CREATOR_STUDIO) {
+            CreatorStudioScreen(viewModel = viewModel, onBack = { navController.popBackStack() })
         }
         composable(MayaRoutes.VOICE_STUDIO) {
             VoiceStudioScreen(viewModel = viewModel, onBack = { navController.popBackStack() })

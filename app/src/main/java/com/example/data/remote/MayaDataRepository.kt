@@ -25,6 +25,21 @@ class MayaDataRepository(
     fun observeJournals(): Flow<List<JournalDoc>> = firestoreRepository.observeJournals()
     fun observeRules(): Flow<List<RuleDoc>> = firestoreRepository.observeRules()
     fun observeSkills(): Flow<List<SkillDoc>> = firestoreRepository.observeSkills()
+    fun observePublicWardrobe(): Flow<List<WardrobeItemDoc>> = firestoreRepository.observePublicWardrobe()
+
+    suspend fun publishWardrobeItem(
+        creatorName: String,
+        name: String,
+        category: String,
+        description: String,
+        modelUrl: String,
+        dressingStepsPipe: String
+    ): Result<Unit> = firestoreRepository.publishWardrobeItem(
+        creatorName, name, category, description, modelUrl, dressingStepsPipe
+    )
+
+    suspend fun deleteWardrobeItem(itemId: String): Result<Unit> =
+        firestoreRepository.deleteWardrobeItem(itemId)
 
     suspend fun syncProfile(settings: UserSettings): Result<Unit> {
         val doc = UserProfileDoc(

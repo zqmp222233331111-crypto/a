@@ -112,3 +112,20 @@ data class NotificationDoc(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class WardrobeItemDoc(
+    @DocumentId val id: String = "",
+    val creatorUid: String = "",
+    val creatorName: String = "",
+    val name: String = "",
+    val category: String = "saree",
+    val description: String = "",
+    val modelUrl: String = "",
+    val dressingStepsPipe: String = "",
+    val isPublic: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+

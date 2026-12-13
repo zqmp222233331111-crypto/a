@@ -352,4 +352,84 @@ class FirestoreRepository(private val db: FirebaseFirestore) {
             Result.failure(e)
         }
     }
+
+    fun observePublicWardrobe(): Flow<List<WardrobeItemDoc>> = flow {
+        val uid = requireUserId()
+        val path = "wardrobe"
+        val query = db.collection("wardrobe")
+            .whereEqualTo("isPublic", true)
+            .limit(100L)
+
+        emitAll(
+            query.snapshots()
+                .map { snap ->
+                    snap.toObjects(WardrobeItemDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    val toLog = fsErr ?: (error as? Exception)
+                    if (toLog != null && Firebase.auth.currentUser?.uid == uid) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun publishWardrobeItem(
+        creatorName: String,
+        name: String,
+        category: String,
+        description: String,
+        modelUrl: String,
+        dressingStepsPipe: String
+    ): Result<Unit> {
+        var path = "wardrobe"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("wardrobe").document()
+            path = ref.path
+            val payload = mapOf(
+                "creatorUid" to uid,
+                "creatorName" to creatorName.trim().ifBlank { "Creator" }.take(80),
+                "name" to name.trim().take(120),
+                "category" to category.trim().lowercase().ifBlank { "saree" }.take(32),
+                "description" to description.trim().take(600),
+                "modelUrl" to modelUrl.trim().take(800),
+                "dressingStepsPipe" to dressingStepsPipe.trim().take(800),
+                "isPublic" to true,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteWardrobeItem(itemId: String): Result<Unit> {
+        var path = "wardrobe/$itemId"
+        return try {
+            requireUserId()
+            require(itemId.isNotBlank())
+            val ref = db.collection("wardrobe").document(itemId)
+            path = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 }
+

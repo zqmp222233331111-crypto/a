@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -98,6 +99,7 @@ fun ToolsHubScreen(
 ) {
     val strings = LocalMayaStrings.current
     val entries = listOf(
+        ToolHubEntry(MayaRoutes.CREATOR_STUDIO, strings.creatorStudioTitle, strings.creatorStudioSubtitle, Icons.Filled.ViewInAr, MayaRose),
         ToolHubEntry(MayaRoutes.PHONE_HUB, strings.phoneHubTitle, strings.cacheCleanerSubtitle, Icons.Filled.PhoneAndroid, MayaViolet),
         ToolHubEntry(MayaRoutes.SUB_AGENTS, strings.subAgentsTitle, "Planner · Coder · Study · Writer", Icons.Filled.Psychology, MayaRose),
         ToolHubEntry(MayaRoutes.BROWSER_HELPER, strings.browserHelperTitle, "In-app search & quick web lookup", Icons.Filled.Public, MayaCyan),

@@ -18,6 +18,10 @@ import com.example.data.ai.MayaToolExecutor
 import com.example.data.ai.RestChatTurn
 import com.example.data.ai.VoiceAudioFilter
 import com.example.data.ai.VoiceSpeaker
+import com.example.data.avatar.AvatarStudioBridge
+import com.example.data.avatar.AvatarStudioCatalog
+import com.example.data.avatar.AvatarStudioRepository
+import com.example.data.avatar.AvatarStudioUiState
 import com.example.data.backup.BackupManager
 import com.example.data.backup.ChatBackupItem
 import com.example.data.backup.JournalBackupItem
@@ -42,19 +46,26 @@ import com.example.data.weather.WeatherRepository
 import com.example.data.youtube.YouTubeStudioRepository
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
+import com.example.model.AvatarAction
+import com.example.model.AvatarCameraPreset
 import com.example.model.BuiltInPlaybooks
 import com.example.model.BuiltInTasks
 import com.example.model.CompanionLevel
 import com.example.model.MusicAppChoice
+import com.example.model.StudioBackdrop
 import com.example.model.SubAgentRole
 import com.example.model.UserGender
 import com.example.model.UserSettings
 import com.example.model.VoiceCatalog
 import com.example.model.VoiceEngineMode
+import com.example.model.WardrobeCategory
+import com.example.model.WardrobeItem
 import com.example.model.WeatherSummary
 import com.example.model.YouTubeChannelInsight
 import com.example.service.CapturedNotification
 import com.example.service.MayaNotificationListenerService
+import com.example.service.MayaScreenRecorderService
+import com.example.service.ScreenRecordingState
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -108,6 +119,7 @@ class MayaViewModel(
     val liveCallManager = GeminiLiveCallManager(context, toolExecutor)
     private val backupManager = BackupManager()
     private val connectorsRepo = ConnectorsRepository()
+    private val avatarRepo = AvatarStudioRepository(context)
 
     val settings: StateFlow<UserSettings> = prefsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
@@ -158,6 +170,30 @@ class MayaViewModel(
     val isSpeaking: StateFlow<Boolean> = voiceSpeaker.isSpeaking
     val cacheProgress: StateFlow<CacheCleanerProgress> = phoneController.cacheProgress
     val capturedNotifications: StateFlow<List<CapturedNotification>> = MayaNotificationListenerService.notifications
+    val avatarStudioState: StateFlow<AvatarStudioUiState> = AvatarStudioBridge.state
+    val recordingState: StateFlow<ScreenRecordingState> = MayaScreenRecorderService.state
+
+    val speechAmplitude: StateFlow<Float> = combine(
+        voiceSpeaker.speechAmplitude,
+        liveCallManager.speechAmplitude
+    ) { ttsAmp, callAmp ->
+        maxOf(ttsAmp, callAmp)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0f)
+
+    private val _localWardrobe = MutableStateFlow<List<WardrobeItem>>(emptyList())
+
+    val wardrobeCatalog: StateFlow<List<WardrobeItem>> = combine(
+        _localWardrobe,
+        dataRepo.observePublicWardrobe()
+            .catch { err ->
+                unwrapFirestoreFlowError(err, "wardrobe")
+                emit(emptyList())
+            }
+    ) { localList, remoteDocs ->
+        val merged = localList + AvatarStudioCatalog.starterOutfits + avatarRepo.mapCloudDocs(remoteDocs)
+        AvatarStudioBridge.updateCatalogSnapshot(merged)
+        merged
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AvatarStudioCatalog.starterOutfits)
 
     private val _isChatSending = MutableStateFlow(false)
     val isChatSending: StateFlow<Boolean> = _isChatSending.asStateFlow()
@@ -201,6 +237,7 @@ class MayaViewModel(
         cleanupOldScanCache()
         syncRemoteProfileToPrefs()
         refreshWeather()
+        refreshLocalWardrobe()
     }
 
     private fun unwrapFirestoreFlowError(error: Throwable, tag: String) {
@@ -783,6 +820,93 @@ class MayaViewModel(
 
     fun clearChatHistory() {
         viewModelScope.launch { dataRepo.clearChat() }
+    }
+
+    fun refreshLocalWardrobe() {
+        viewModelScope.launch {
+            _localWardrobe.value = avatarRepo.loadLocalAndBundledItems()
+        }
+    }
+
+    fun importLocalGlbFile(uri: Uri, name: String, category: WardrobeCategory) {
+        viewModelScope.launch {
+            avatarRepo.importLocalGlbFile(uri, name, category).fold(
+                onSuccess = { item ->
+                    refreshLocalWardrobe()
+                    AvatarStudioBridge.toggleShowcasePortraitMode(false)
+                    AvatarStudioBridge.startStepByStepDressing(item, settings.value.language)
+                    _statusBanner.value = "${item.name} — ৩ডি ফাইলটি যুক্ত হয়েছে!"
+                },
+                onFailure = { err ->
+                    _statusBanner.value = err.localizedMessage ?: "Failed to import .glb/.vrm file."
+                }
+            )
+        }
+    }
+
+    fun publishWardrobeOutfit(
+        name: String,
+        category: WardrobeCategory,
+        description: String,
+        modelUrl: String,
+        dressingStepsPipe: String
+    ) {
+        viewModelScope.launch {
+            val creator = settings.value.userName.ifBlank { "Creator" }
+            val cleanUrl = modelUrl.trim()
+            if (cleanUrl.isBlank()) return@launch
+            dataRepo.publishWardrobeItem(
+                creatorName = creator,
+                name = name,
+                category = category.id,
+                description = description,
+                modelUrl = cleanUrl,
+                dressingStepsPipe = dressingStepsPipe
+            ).fold(
+                onSuccess = { _statusBanner.value = "$name — সবার ওয়ার্ডরোবে শেয়ার হয়েছে!" },
+                onFailure = { err -> _firestoreError.value = err.localizedMessage }
+            )
+        }
+    }
+
+    fun deleteWardrobeOutfit(item: WardrobeItem) {
+        viewModelScope.launch {
+            if (item.isLocalFile) {
+                avatarRepo.deleteLocalItem(item)
+                refreshLocalWardrobe()
+            } else if (item.isCommunityShared) {
+                dataRepo.deleteWardrobeItem(item.id)
+            }
+        }
+    }
+
+    fun wearOutfitStepByStep(item: WardrobeItem) {
+        if (item.effectiveModelLoadUrl().isNotBlank()) {
+            AvatarStudioBridge.toggleShowcasePortraitMode(false)
+        }
+        AvatarStudioBridge.startStepByStepDressing(item, settings.value.language)
+    }
+
+    fun triggerAvatarAction(action: AvatarAction, customPoseJson: String = "") {
+        AvatarStudioBridge.triggerAction(action, customPoseJson)
+    }
+
+    fun setStudioBackdrop(backdrop: StudioBackdrop) {
+        AvatarStudioBridge.setBackdrop(backdrop)
+    }
+
+    fun setStudioCameraPreset(preset: AvatarCameraPreset) {
+        AvatarStudioBridge.setCameraPreset(preset)
+    }
+
+    fun setShowcasePortraitMode(enabled: Boolean) {
+        AvatarStudioBridge.toggleShowcasePortraitMode(enabled)
+    }
+
+    fun speakStudioScript(script: String, action: AvatarAction = AvatarAction.WAVE) {
+        if (script.isBlank()) return
+        AvatarStudioBridge.triggerAction(action)
+        voiceSpeaker.speak(script, settings.value)
     }
 
     fun exportBackupJson(): String {

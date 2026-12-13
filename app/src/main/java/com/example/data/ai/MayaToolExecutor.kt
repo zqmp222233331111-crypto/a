@@ -1,8 +1,10 @@
 package com.example.data.ai
 
+import com.example.data.avatar.AvatarStudioBridge
 import com.example.data.device.PhoneController
 import com.example.data.weather.WeatherRepository
 import com.example.data.youtube.YouTubeStudioRepository
+import com.example.model.AvatarAction
 import com.example.model.UserSettings
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.Schema
@@ -147,6 +149,19 @@ class MayaToolExecutor(
             "navigate_home" -> phoneController.navigateHome().message
             "clear_all_app_caches" -> phoneController.startClearAllAppCaches().message
             "stop_cache_cleaner" -> phoneController.stopCacheCleaner().message
+            "perform_avatar_action" -> {
+                val rawAction = argStr("action")
+                val customJson = argStr("custom_pose_json")
+                val action = if (customJson.isNotBlank()) AvatarAction.CUSTOM_POSE else AvatarAction.fromId(rawAction)
+                AvatarStudioBridge.triggerAction(action, customJson)
+                "3D Avatar is now performing '${action.id}'${if (customJson.isNotBlank()) " with custom joint pose" else ""}."
+            }
+            "wear_outfit_step_by_step" -> {
+                val query = argStr("outfit_query")
+                val outfit = AvatarStudioBridge.findMatchingOutfit(query)
+                AvatarStudioBridge.startStepByStepDressing(outfit, settings.language)
+                "Started 4-step modest dressing room sequence for '${outfit.name}' (${outfit.category.id}). Step 1: Choosing from wardrobe -> Step 2: Modest base layer -> Step 3: Draping -> Step 4: Reveal."
+            }
             else -> "Unknown tool: $name"
         }
     }
@@ -331,6 +346,22 @@ class MayaToolExecutor(
                 name = "stop_cache_cleaner",
                 description = "Stop background app cache cleaner if running.",
                 parameters = emptyMap()
+            ),
+            FunctionDeclaration(
+                name = "perform_avatar_action",
+                description = "Make 3D Maya perform any full-body action, dance, pose, or custom skeletal joint pose on the 3D Creator Stage.",
+                parameters = mapOf(
+                    "action" to Schema.string("Action name: idle, wave, dance, sit, bow, spin, salute, heart, nod, think, shy, happy, sad, walk, or custom_pose"),
+                    "custom_pose_json" to Schema.string("Optional JSON object of joint rotations in radians: e.g. {\"lArmZ\":1.8,\"rArmZ\":-1.8,\"headZ\":0.1,\"spineX\":0.2}")
+                ),
+                optionalParameters = listOf("custom_pose_json")
+            ),
+            FunctionDeclaration(
+                name = "wear_outfit_step_by_step",
+                description = "Dress 3D Maya realistically through the 4-stage modest dressing room sequence (NEVER instant pop). Supports Saree, Kurti, Lehenga, Blazer, Evening Dress, Western Denim, or custom saved outfit names.",
+                parameters = mapOf(
+                    "outfit_query" to Schema.string("Outfit name, garment type, or category (e.g. saree, jamdani, kurti, lehenga, blazer, denim, evening)")
+                )
             )
         )
     }

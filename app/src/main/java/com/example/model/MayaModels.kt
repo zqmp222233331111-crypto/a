@@ -423,3 +423,153 @@ object BuiltInPlaybooks {
         )
     }
 }
+
+enum class WardrobeCategory(val id: String, val labelBn: String, val labelHi: String, val labelEn: String) {
+    ALL("all", "সবগুলো", "सभी", "All"),
+    SAREE("saree", "শাড়ি", "साड़ी", "Saree"),
+    KURTI("kurti", "কুর্তি ও সালোয়ার", "कुर्ती", "Kurti"),
+    LEHENGA("lehenga", "লেহেঙ্গা", "लहंगा", "Lehenga"),
+    CASUAL("casual", "আধুনিক ক্যাজুয়াল", "कैज़ुअल", "Casual"),
+    WESTERN("western", "ওয়েস্টার্ন", "वेस्टर्न", "Western"),
+    EVENING("evening", "পার্টি ড্রেস", "पार्टी ड्रेस", "Evening"),
+    CUSTOM("custom", "আমার ৩ডি ফাইল", "मेरी 3D फ़ाइल", "My 3D Files");
+
+    fun localizedLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.BANGLA -> labelBn
+        AppLanguage.HINDI -> labelHi
+        AppLanguage.ENGLISH -> labelEn
+    }
+
+    companion object {
+        fun fromId(raw: String?): WardrobeCategory =
+            entries.firstOrNull { it.id.equals(raw, ignoreCase = true) || it.name.equals(raw, ignoreCase = true) }
+                ?: CASUAL
+    }
+}
+
+enum class StudioBackdrop(
+    val id: String,
+    val hexColor: String,
+    val labelBn: String,
+    val labelHi: String,
+    val labelEn: String
+) {
+    DARK_STUDIO("dark_studio", "#121324", "ডার্ক স্টুডিও", "डार्क स्टूडियो", "Dark Studio"),
+    GREEN_SCREEN("green_screen", "#00FF00", "গ্রিন স্ক্রিন", "ग्रीन स्क्रीन", "Green Screen"),
+    BLUE_SCREEN("blue_screen", "#0047FF", "ব্লু স্ক্রিন", "ब्लू स्क्रीन", "Blue Screen"),
+    WARM_ROOM("warm_room", "#2A1F1D", "ওয়ার্ম রুম", "वॉर्म रूम", "Warm Studio"),
+    NEON_DESK("neon_desk", "#1B1035", "নিয়ন স্টুডিও", "नियॉन स्टूडियो", "Neon Studio");
+
+    fun localizedLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.BANGLA -> labelBn
+        AppLanguage.HINDI -> labelHi
+        AppLanguage.ENGLISH -> labelEn
+    }
+}
+
+enum class AvatarCameraPreset(
+    val id: String,
+    val labelBn: String,
+    val labelHi: String,
+    val labelEn: String
+) {
+    FULL_BODY("full", "ফুল বডি", "फुल बॉडी", "Full Body"),
+    HALF_BODY("half", "হাফ বডি", "हाफ बॉडी", "Half Body"),
+    PORTRAIT("portrait", "ক্লোজ-আপ", "क्लोज़-अप", "Portrait");
+
+    fun localizedLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.BANGLA -> labelBn
+        AppLanguage.HINDI -> labelHi
+        AppLanguage.ENGLISH -> labelEn
+    }
+}
+
+enum class AvatarAction(
+    val id: String,
+    val labelBn: String,
+    val labelHi: String,
+    val labelEn: String
+) {
+    IDLE("idle", "স্বাভাবিক", "सामान्य", "Idle"),
+    WAVE("wave", "হাত নাড়াও", "हाथ हिलाएं", "Wave"),
+    DANCE("dance", "নাচো", "नाचें", "Dance"),
+    SIT("sit", "বসো", "बैठें", "Sit"),
+    BOW("bow", "সালাম / নমস্কার", "नमस्ते", "Greet"),
+    SPIN("spin", "ঘুরে দেখাও", "घूमकर दिखाएं", "Twirl"),
+    SALUTE("salute", "স্যালুট", "सैल्यूट", "Salute"),
+    HEART("heart", "হার্ট পোজ", "हार्ट पोज़", "Heart"),
+    NOD("nod", "হ্যাঁ মাথা নাড়াও", "हाँ में सिर हिलाएं", "Nod"),
+    THINK("think", "ভাবো", "सोचें", "Think"),
+    SHY("shy", "লাজুক হাসি", "शर्मीली मुस्कान", "Shy"),
+    HAPPY("happy", "খুশি লাফ", "खुशी", "Happy"),
+    SAD("sad", "মন খারাপ", "उदास", "Sad"),
+    WALK("walk", "হাঁটো", "चलें", "Walk"),
+    CUSTOM_POSE("custom_pose", "কাস্টম পোজ", "कस्टम पोज़", "Custom Pose");
+
+    fun localizedLabel(lang: AppLanguage): String = when (lang) {
+        AppLanguage.BANGLA -> labelBn
+        AppLanguage.HINDI -> labelHi
+        AppLanguage.ENGLISH -> labelEn
+    }
+
+    companion object {
+        fun fromId(raw: String?): AvatarAction {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.id == clean || it.name.equals(clean, ignoreCase = true) }
+                ?: when {
+                    "wave" in clean || "হাত" in clean -> WAVE
+                    "dance" in clean || "নাচ" in clean -> DANCE
+                    "sit" in clean || "বস" in clean -> SIT
+                    "bow" in clean || "নমস্কার" in clean || "সালাম" in clean -> BOW
+                    "spin" in clean || "ঘুর" in clean || "twirl" in clean -> SPIN
+                    "salute" in clean -> SALUTE
+                    "heart" in clean || "ভালোবাসা" in clean -> HEART
+                    "nod" in clean || "হ্যাঁ" in clean -> NOD
+                    "think" in clean || "ভাব" in clean -> THINK
+                    "shy" in clean || "লাজুক" in clean -> SHY
+                    "happy" in clean || "খুশি" in clean -> HAPPY
+                    "sad" in clean || "মন খারাপ" in clean -> SAD
+                    "walk" in clean || "হাঁট" in clean -> WALK
+                    else -> WAVE
+                }
+        }
+    }
+}
+
+data class DressingStage(
+    val stepIndex: Int = 0, // 0 = idle (not dressing), 1..4 = modest styling sequence
+    val title: String = "",
+    val detail: String = "",
+    val progress: Float = 0f
+)
+
+data class WardrobeItem(
+    val id: String,
+    val name: String,
+    val category: WardrobeCategory,
+    val description: String,
+    val creatorName: String = "Maya Studio",
+    val accentHex: String = "#9D84FF",
+    val secondaryHex: String = "#FF84C8",
+    val drawableKey: String = "",
+    val modelUrlOrPath: String = "",
+    val isLocalFile: Boolean = false,
+    val isCommunityShared: Boolean = false,
+    val dressingSteps: List<String> = emptyList()
+) {
+    fun effectiveModelLoadUrl(): String {
+        if (modelUrlOrPath.isBlank()) return ""
+        return when {
+            modelUrlOrPath.startsWith("local:") -> {
+                val fileName = modelUrlOrPath.removePrefix("local:")
+                "https://maya-studio.local/models/$fileName"
+            }
+            modelUrlOrPath.startsWith("asset:") -> {
+                val fileName = modelUrlOrPath.removePrefix("asset:")
+                "https://maya-studio.local/assets_models/$fileName"
+            }
+            else -> modelUrlOrPath
+        }
+    }
+}
+

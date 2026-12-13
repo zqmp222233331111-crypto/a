@@ -23,14 +23,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 class VoiceSpeaker(
     private val context: Context,
@@ -47,9 +52,13 @@ class VoiceSpeaker(
     private var deviceTts: TextToSpeech? = null
     private var deviceTtsReady = false
     private var currentJob: Job? = null
+    private var lipSyncJob: Job? = null
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _speechAmplitude = MutableStateFlow(0f)
+    val speechAmplitude: StateFlow<Float> = _speechAmplitude.asStateFlow()
 
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
@@ -169,7 +178,7 @@ class VoiceSpeaker(
             ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 24000
 
         // Process PCM through our clean WSOLA pitch+formant + Silk EQ filter in IO dispatcher
-        val wavBytes = withContext(Dispatchers.IO) {
+        val (wavBytes, envelopeFrames) = withContext(Dispatchers.IO) {
             val isWav = audioBytes.size >= 12 &&
                 audioBytes[0] == 'R'.code.toByte() &&
                 audioBytes[1] == 'I'.code.toByte()
@@ -184,7 +193,9 @@ class VoiceSpeaker(
                 preset = voice.filterPreset,
                 pitchFactor = effectivePitch
             )
-            VoiceAudioFilter.pcm16ToWavBytes(filtered, sampleRate = sampleRate)
+            val wav = VoiceAudioFilter.pcm16ToWavBytes(filtered, sampleRate = sampleRate)
+            val env = computeEnvelope40ms(filtered, sampleRate)
+            wav to env
         }
 
         val outFile = withContext(Dispatchers.IO) {
@@ -207,10 +218,14 @@ class VoiceSpeaker(
                     setDataSource(outFile.absolutePath)
                     setOnCompletionListener {
                         _isSpeaking.value = false
+                        _speechAmplitude.value = 0f
+                        lipSyncJob?.cancel()
                         cleanupActivePlayer()
                     }
                     setOnErrorListener { _, _, _ ->
                         _isSpeaking.value = false
+                        _speechAmplitude.value = 0f
+                        lipSyncJob?.cancel()
                         cleanupActivePlayer()
                         true
                     }
@@ -218,6 +233,7 @@ class VoiceSpeaker(
                     start()
                 }
                 mediaPlayer = player
+                startMediaPlayerLipSync(player, envelopeFrames)
                 true
             } catch (e: Exception) {
                 Log.e(TAG, "MediaPlayer playback failed", e)
@@ -244,24 +260,82 @@ class VoiceSpeaker(
         tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
                 _isSpeaking.value = true
+                startSyntheticLipSyncPulse()
             }
             override fun onDone(utteranceId: String?) {
                 _isSpeaking.value = false
+                _speechAmplitude.value = 0f
+                lipSyncJob?.cancel()
             }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
                 _isSpeaking.value = false
+                _speechAmplitude.value = 0f
+                lipSyncJob?.cancel()
             }
         })
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "maya_utterance_${System.currentTimeMillis()}")
     }
 
+    private fun startMediaPlayerLipSync(player: MediaPlayer, envelopeFrames: FloatArray) {
+        lipSyncJob?.cancel()
+        lipSyncJob = scope.launch {
+            while (isActive && _isSpeaking.value) {
+                val idx = runCatching { player.currentPosition / 40 }.getOrDefault(0)
+                if (idx in envelopeFrames.indices) {
+                    _speechAmplitude.value = envelopeFrames[idx]
+                }
+                delay(40L)
+            }
+            _speechAmplitude.value = 0f
+        }
+    }
+
+    private fun startSyntheticLipSyncPulse() {
+        lipSyncJob?.cancel()
+        lipSyncJob = scope.launch {
+            var phase = 0.0
+            while (isActive && _isSpeaking.value) {
+                phase += 0.55
+                val amp = (0.35 + 0.35 * sin(phase) + 0.18 * sin(phase * 2.3)).toFloat().coerceIn(0.08f, 0.92f)
+                _speechAmplitude.value = amp
+                delay(45L)
+            }
+            _speechAmplitude.value = 0f
+        }
+    }
+
+    private fun computeEnvelope40ms(pcm16: ByteArray, sampleRate: Int): FloatArray {
+        val samplesPerFrame = ((sampleRate * 40) / 1000).coerceAtLeast(1)
+        val totalSamples = pcm16.size / 2
+        val frameCount = ((totalSamples + samplesPerFrame - 1) / samplesPerFrame).coerceAtLeast(1)
+        val out = FloatArray(frameCount)
+        for (f in 0 until frameCount) {
+            val start = f * samplesPerFrame
+            val end = minOf(totalSamples, start + samplesPerFrame)
+            var sumSq = 0.0
+            for (s in start until end) {
+                val lo = pcm16[s * 2].toInt() and 0xFF
+                val hi = pcm16[s * 2 + 1].toInt()
+                val sample = (hi shl 8) or lo
+                val norm = abs(sample.toShort().toInt()) / 32768.0
+                sumSq += norm * norm
+            }
+            val rms = sqrt(sumSq / (end - start).coerceAtLeast(1)).toFloat()
+            out[f] = (rms * 3.4f).coerceIn(0f, 1f)
+        }
+        return out
+    }
+
     fun stop() {
         currentJob?.cancel()
         currentJob = null
+        lipSyncJob?.cancel()
+        lipSyncJob = null
         cleanupActivePlayer()
         runCatching { deviceTts?.stop() }
         _isSpeaking.value = false
+        _speechAmplitude.value = 0f
     }
 
     private fun cleanupActivePlayer() {

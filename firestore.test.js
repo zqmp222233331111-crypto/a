@@ -178,4 +178,38 @@ describe('Maya Firestore Security Rules', () => {
 
     await assertSucceeds(deleteDoc(skillRef));
   });
+
+  it('allows signed-in creators to publish and read public wardrobe outfits while blocking cross-user modification', async () => {
+    const aliceDb = testEnv.authenticatedContext('alice').firestore(DATABASE_ID);
+    const bobDb = testEnv.authenticatedContext('bob').firestore(DATABASE_ID);
+    const anonDb = testEnv.unauthenticatedContext().firestore(DATABASE_ID);
+
+    const ref = doc(aliceDb, 'wardrobe', 'w1');
+    await assertSucceeds(
+      setDoc(ref, {
+        creatorUid: 'alice',
+        creatorName: 'Alice',
+        name: 'Royal Jamdani Saree',
+        category: 'saree',
+        description: 'Classic red and gold saree',
+        modelUrl: 'https://example.com/saree.glb',
+        dressingStepsPipe: 'Pick|Blouse|Drape|Jewelry',
+        isPublic: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      })
+    );
+
+    await assertSucceeds(getDoc(doc(bobDb, 'wardrobe', 'w1')));
+    await assertFails(getDoc(doc(anonDb, 'wardrobe', 'w1')));
+    await assertFails(
+      updateDoc(doc(bobDb, 'wardrobe', 'w1'), {
+        name: 'Tampered',
+        updatedAt: serverTimestamp()
+      })
+    );
+    await assertFails(deleteDoc(doc(bobDb, 'wardrobe', 'w1')));
+    await assertSucceeds(deleteDoc(ref));
+  });
 });
+

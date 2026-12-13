@@ -101,6 +101,20 @@ interface MayaStrings {
     val findViralTopicsAction: String
     val openStudioAppAction: String
     val applyTitleTagsDirect: String
+    val creatorStudioTitle: String
+    val creatorStudioSubtitle: String
+    val wardrobeLabel: String
+    val actionsLabel: String
+    val backdropsLabel: String
+    val import3dFileAction: String
+    val shareOutfitCloudAction: String
+    val recordVideoAction: String
+    val stopRecordingAction: String
+    val teleprompterHint: String
+    val speakAndPerformAction: String
+    val mode3dStageLabel: String
+    val modeShowcasePhotoLabel: String
+    val whereToPutFilesTitle: String
 }
 
 fun stringsFor(language: AppLanguage): MayaStrings = when (language) {

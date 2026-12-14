@@ -75,7 +75,12 @@ jobs:
                     "package_name": "com.aistudio.mayaassistant.kzmwqr"
                   }
                 },
-                "oauth_client": [],
+                "oauth_client": [
+                  {
+                    "client_id": "000000000000-cipostplaceholder.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
                 "api_key": [
                   {
                     "current_key": "CI_FALLBACK_PLACEHOLDER_KEY"
@@ -83,7 +88,12 @@ jobs:
                 ],
                 "services": {
                   "appinvite_service": {
-                    "other_platform_oauth_client": []
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "000000000000-cipostplaceholder.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
                   }
                 }
               }

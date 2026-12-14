@@ -121,8 +121,15 @@ class FirebaseAiRepository(
             isLiveCall = false
         )
 
-        if (settings.customApiKey.isNotBlank() && attachedImage == null) {
-            val restReply = restClient.generateText(settings.customApiKey, userMessage, settings, systemText)
+        if (settings.customApiKey.isNotBlank()) {
+            val restReply = restClient.generateText(
+                apiKey = settings.customApiKey,
+                prompt = userMessage,
+                settings = settings,
+                systemInstruction = systemText,
+                history = history,
+                attachedImage = attachedImage
+            )
             if (!restReply.isNullOrBlank()) {
                 emit(AiStreamEvent.Chunk(restReply))
                 emit(AiStreamEvent.Completed(restReply))

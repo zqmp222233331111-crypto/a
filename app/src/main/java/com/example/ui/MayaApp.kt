@@ -31,12 +31,14 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -134,6 +136,7 @@ fun MayaMainApp(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val initialSettings by viewModel.initialSettingsReady.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val firestoreError by viewModel.firestoreError.collectAsStateWithLifecycle()
     val strings = remember(settings.language) { stringsFor(settings.language) }
@@ -155,8 +158,8 @@ fun MayaMainApp(
         ActivityResultContracts.RequestPermission()
     ) { }
 
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    LaunchedEffect(initialSettings?.setupCompleted) {
+        if (initialSettings?.setupCompleted == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -188,7 +191,13 @@ fun MayaMainApp(
         val topLevelRoutes = remember {
             setOf(MayaRoutes.HOME, MayaRoutes.CHAT, MayaRoutes.SCAN, MayaRoutes.YAADEIN, MayaRoutes.TOOLS)
         }
-        val showChrome = currentRoute in topLevelRoutes || currentRoute == null
+        val resolvedStartRoute = when (initialSettings?.setupCompleted) {
+            true -> MayaRoutes.HOME
+            false -> MayaRoutes.SETUP_FLOW
+            null -> MayaRoutes.SETUP_FLOW
+        }
+        val activeRoute = currentRoute ?: resolvedStartRoute
+        val showChrome = activeRoute in topLevelRoutes
 
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -213,6 +222,11 @@ fun MayaMainApp(
                     HorizontalDivider()
                     Spacer(Modifier.height(6.dp))
 
+                    val setupDrawerLabel = when (settings.language) {
+                        com.example.model.AppLanguage.BANGLA -> "API Key ও পারমিশন"
+                        com.example.model.AppLanguage.HINDI -> "API Key और अनुमतियाँ"
+                        com.example.model.AppLanguage.ENGLISH -> "API Key & Permissions"
+                    }
                     val drawerItems = listOf(
                         Triple(MayaRoutes.CREATOR_STUDIO, strings.creatorStudioTitle, Icons.Filled.ViewInAr),
                         Triple(MayaRoutes.VOICE_STUDIO, strings.voiceStudioTitle, Icons.Filled.RecordVoiceOver),
@@ -220,6 +234,7 @@ fun MayaMainApp(
                         Triple(MayaRoutes.PHONE_HUB, strings.phoneHubTitle, Icons.Filled.CleaningServices),
                         Triple(MayaRoutes.PROFILE_IDENTITY, strings.profileTitle, Icons.Filled.Person),
                         Triple(MayaRoutes.TOOLS, strings.toolsHubTitle, Icons.Filled.Build),
+                        Triple(MayaRoutes.SETUP_FLOW, setupDrawerLabel, Icons.Filled.Key),
                         Triple(MayaRoutes.SETTINGS_MAIN, strings.settingsTitle, Icons.Filled.Settings),
                         Triple(MayaRoutes.SETUP_GUIDE, strings.setupGuideTitle, Icons.Filled.Info)
                     )
@@ -324,17 +339,29 @@ fun MayaMainApp(
                                     .fillMaxSize(),
                                 contentAlignment = Alignment.TopCenter
                             ) {
-                                MayaNavHost(
-                                    navController = navController,
-                                    viewModel = viewModel,
-                                    isCloudSignedIn = isCloudSignedIn,
-                                    onSignInWithGoogle = onSignInWithGoogle,
-                                    onSignOut = onSignOut,
-                                    onNavigate = { route -> navigateSingleTop(route) },
-                                    modifier = Modifier
-                                        .widthIn(max = 840.dp)
-                                        .fillMaxSize()
-                                )
+                                val loadedSettings = initialSettings
+                                if (loadedSettings == null) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        CircularProgressIndicator()
+                                    }
+                                } else {
+                                    MayaNavHost(
+                                        navController = navController,
+                                        startDestination = if (loadedSettings.setupCompleted) MayaRoutes.HOME else MayaRoutes.SETUP_FLOW,
+                                        setupCompleted = settings.setupCompleted,
+                                        viewModel = viewModel,
+                                        isCloudSignedIn = isCloudSignedIn,
+                                        onSignInWithGoogle = onSignInWithGoogle,
+                                        onSignOut = onSignOut,
+                                        onNavigate = { route -> navigateSingleTop(route) },
+                                        modifier = Modifier
+                                            .widthIn(max = 840.dp)
+                                            .fillMaxSize()
+                                    )
+                                }
                             }
                         }
                     }
@@ -347,6 +374,8 @@ fun MayaMainApp(
 @Composable
 private fun MayaNavHost(
     navController: NavHostController,
+    startDestination: String,
+    setupCompleted: Boolean,
     viewModel: MayaViewModel,
     isCloudSignedIn: Boolean,
     onSignInWithGoogle: ((String?) -> Unit) -> Unit,
@@ -356,7 +385,7 @@ private fun MayaNavHost(
 ) {
     NavHost(
         navController = navController,
-        startDestination = MayaRoutes.HOME,
+        startDestination = startDestination,
         modifier = modifier
     ) {
         composable(MayaRoutes.HOME) {
@@ -366,7 +395,8 @@ private fun MayaNavHost(
                 onOpenVoiceStudio = { onNavigate(MayaRoutes.VOICE_STUDIO) },
                 onOpenPhoneHub = { onNavigate(MayaRoutes.PHONE_HUB) },
                 onOpenCompanionMode = { onNavigate(MayaRoutes.COMPANION_MODE) },
-                onOpenCreatorStudio = { navController.navigate(MayaRoutes.CREATOR_STUDIO) }
+                onOpenCreatorStudio = { navController.navigate(MayaRoutes.CREATOR_STUDIO) },
+                onOpenSetupFlow = { navController.navigate(MayaRoutes.SETUP_FLOW) }
             )
         }
         composable(MayaRoutes.CHAT) {
@@ -436,7 +466,15 @@ private fun MayaNavHost(
         composable(MayaRoutes.SETUP_FLOW) {
             MayaSetupFlowScreen(
                 viewModel = viewModel,
-                onComplete = { onNavigate(MayaRoutes.HOME) }
+                onComplete = {
+                    navController.navigate(MayaRoutes.HOME) {
+                        popUpTo(MayaRoutes.SETUP_FLOW) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                },
+                onBack = if (setupCompleted) {
+                    { navController.popBackStack() }
+                } else null
             )
         }
     }

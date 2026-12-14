@@ -121,8 +121,13 @@ class MayaViewModel(
     private val connectorsRepo = ConnectorsRepository()
     private val avatarRepo = AvatarStudioRepository(context)
 
+    val initialSettingsReady: StateFlow<UserSettings?> = prefsRepo.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     val settings: StateFlow<UserSettings> = prefsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
+
+    val voiceError: StateFlow<String?> = voiceSpeaker.lastError
 
     private val _firestoreError = MutableStateFlow<String?>(null)
     val firestoreError: StateFlow<String?> = _firestoreError.asStateFlow()
@@ -443,12 +448,20 @@ class MayaViewModel(
     fun speakText(text: String) = voiceSpeaker.speak(text, settings.value)
     fun stopSpeaking() = voiceSpeaker.stop()
 
-    fun previewVoice(voiceId: String) {
+    fun previewVoice(voiceId: String) = previewVoiceWithKey(voiceId, null)
+
+    fun previewVoiceWithKey(voiceId: String, apiKeyOverride: String?) {
+        val cleanOverride = apiKeyOverride?.trim()
+        if (!cleanOverride.isNullOrBlank()) {
+            viewModelScope.launch { prefsRepo.setGeminiApiKey(cleanOverride) }
+        }
         val voice = VoiceCatalog.findVoice(voiceId)
         val previewSettings = settings.value.copy(
             voiceId = voice.id,
             voicePitch = voice.pitchMultiplier,
-            voiceSpeed = voice.speakingRate
+            voiceSpeed = voice.speakingRate,
+            voiceEngineMode = VoiceEngineMode.GEMINI_NEURAL,
+            customApiKey = cleanOverride?.takeIf { it.isNotBlank() } ?: settings.value.customApiKey
         )
         val sample = when (settings.value.language) {
             AppLanguage.BANGLA -> "হ্যালো! আমি মায়া, তোমার মিষ্টি সাথী। আমার এই কণ্ঠস্বর কি তোমার ভালো লাগছে?"
@@ -564,7 +577,7 @@ class MayaViewModel(
     }
 
     fun saveCustomApiKey(key: String) {
-        viewModelScope.launch { prefsRepo.setGeminiApiKey(key) }
+        viewModelScope.launch { prefsRepo.setGeminiApiKey(key.trim()) }
     }
 
     private suspend fun syncCurrentSettings() {

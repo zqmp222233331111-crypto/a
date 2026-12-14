@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,29 +12,39 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,9 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AppLanguage
 import com.example.model.AssistantPersona
@@ -68,6 +84,7 @@ fun VoiceStudioScreen(
     val strings = LocalMayaStrings.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
+    val voiceError by viewModel.voiceError.collectAsStateWithLifecycle()
 
     var pitch by remember(settings.voicePitch) { mutableFloatStateOf(settings.voicePitch) }
     var speed by remember(settings.voiceSpeed) { mutableFloatStateOf(settings.voiceSpeed) }
@@ -129,6 +146,14 @@ fun VoiceStudioScreen(
                         OutlinedButton(onClick = { viewModel.stopSpeaking() }) {
                             Text(strings.stopSpeaking)
                         }
+                    }
+                    if (!voiceError.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = voiceError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }
@@ -396,9 +421,25 @@ fun SettingsMainScreen(
     onBack: () -> Unit
 ) {
     BackHandler { onBack() }
+    val context = LocalContext.current
     val strings = LocalMayaStrings.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val voiceError by viewModel.voiceError.collectAsStateWithLifecycle()
     var cloudAuthMessage by remember { mutableStateOf<String?>(null) }
+
+    var apiKeyInput by remember { mutableStateOf(settings.customApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
+    var apiKeySavedBanner by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(settings.customApiKey) {
+        if (apiKeyInput.isBlank() && settings.customApiKey.isNotBlank()) {
+            apiKeyInput = settings.customApiKey
+        }
+    }
+
+    val accessibilityReady = viewModel.phoneController.isAccessibilityReady()
+    val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        PackageManager.PERMISSION_GRANTED
 
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenHeader(strings.settingsTitle, onBack)
@@ -408,6 +449,153 @@ fun SettingsMainScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            item {
+                val lang = settings.language
+                val hasKey = apiKeyInput.isNotBlank()
+                MayaGlowCard(accentColor = MayaRose) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Key, contentDescription = null, tint = MayaRose)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = when (lang) {
+                                AppLanguage.BANGLA -> "Gemini API Key (মিষ্টি AI ভয়েস ও চ্যাট)"
+                                AppLanguage.HINDI -> "Gemini API Key (AI आवाज़ और चैट)"
+                                AppLanguage.ENGLISH -> "Gemini API Key (Neural Voice & Chat)"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (hasKey) Color(0xFF1B5E20).copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                    ) {
+                        Text(
+                            text = when {
+                                hasKey && lang == AppLanguage.BANGLA -> "✓ Gemini Key যুক্ত আছে — মায়ার মিষ্টি AI ভয়েস ও চ্যাট সক্রিয়।"
+                                hasKey && lang == AppLanguage.HINDI -> "✓ Gemini Key जुड़ी है — माया की AI आवाज़ सक्रिय है।"
+                                hasKey -> "✓ Gemini Key active — Maya neural voice & chat enabled."
+                                lang == AppLanguage.BANGLA -> "! API Key যুক্ত নেই — তাই Google-এর সাধারণ ভয়েস বাজছে। নিচে Key বসিয়ে সেভ করুন।"
+                                lang == AppLanguage.HINDI -> "! API Key नहीं जुड़ी है — नीचे Google AI Studio Key जोड़ें।"
+                                else -> "! No API Key set — Maya falls back to device voice. Add key below."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (hasKey) Color(0xFF2E7D32) else MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.fillMaxWidth().padding(10.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = apiKeyInput,
+                        onValueChange = {
+                            apiKeyInput = it
+                            apiKeySavedBanner = null
+                        },
+                        label = { Text("Gemini API Key (AIza...)") },
+                        singleLine = true,
+                        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showApiKey = !showApiKey }) {
+                                Icon(
+                                    imageVector = if (showApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showApiKey) "Hide API key" else "Show API key"
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("settings_api_key_input")
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                val trimmed = apiKeyInput.trim()
+                                apiKeyInput = trimmed
+                                viewModel.saveCustomApiKey(trimmed)
+                                apiKeySavedBanner = when (lang) {
+                                    AppLanguage.BANGLA -> if (trimmed.isNotBlank()) "✓ Gemini API Key সেভ হয়েছে!" else "API Key মুছে ফেলা হয়েছে"
+                                    AppLanguage.HINDI -> if (trimmed.isNotBlank()) "✓ Gemini API Key सेव हो गई!" else "API Key हटाई गई"
+                                    AppLanguage.ENGLISH -> if (trimmed.isNotBlank()) "✓ Gemini API Key saved!" else "API Key cleared"
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("settings_save_api_key_button")
+                        ) {
+                            Text(
+                                when (lang) {
+                                    AppLanguage.BANGLA -> "API Key সেভ করুন"
+                                    AppLanguage.HINDI -> "API Key सेव करें"
+                                    AppLanguage.ENGLISH -> "Save API Key"
+                                }
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.previewVoiceWithKey(settings.voiceId, apiKeyInput) },
+                            modifier = Modifier.height(48.dp).testTag("settings_test_voice_button")
+                        ) {
+                            Icon(Icons.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.testVoice)
+                        }
+                    }
+                    if (!apiKeySavedBanner.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = apiKeySavedBanner.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF2E7D32),
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    if (!voiceError.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = voiceError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+
+            item {
+                MayaGlowCard(
+                    accentColor = MayaCyan,
+                    onClick = { onNavigate(MayaRoutes.SETUP_FLOW) },
+                    modifier = Modifier.testTag("settings_open_setup_wizard")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Filled.AccessibilityNew, contentDescription = null, tint = MayaCyan)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = when (settings.language) {
+                                        AppLanguage.BANGLA -> "সেটআপ ও সব পারমিশন (Accessibility, Mic)"
+                                        AppLanguage.HINDI -> "सेटअप और अनुमतियाँ (Accessibility, Mic)"
+                                        AppLanguage.ENGLISH -> "Setup Wizard & Permissions"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Mic: ${if (micGranted) "ON" else "OFF"} · Accessibility: ${if (accessibilityReady) "ON" else "OFF"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             item {
                 MayaGlowCard(accentColor = MayaRose) {
                     Text(strings.languageLabel, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

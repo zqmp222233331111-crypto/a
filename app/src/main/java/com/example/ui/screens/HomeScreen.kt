@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PlayCircle
@@ -84,7 +86,8 @@ fun HomeScreen(
     onOpenVoiceStudio: () -> Unit,
     onOpenPhoneHub: () -> Unit,
     onOpenCompanionMode: () -> Unit = {},
-    onOpenCreatorStudio: () -> Unit = {}
+    onOpenCreatorStudio: () -> Unit = {},
+    onOpenSetupFlow: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val strings = LocalMayaStrings.current
@@ -102,6 +105,30 @@ fun HomeScreen(
     var cityInput by remember(settings.weatherCity) { mutableStateOf(settings.weatherCity) }
     var pendingVideoStart by remember { mutableStateOf(false) }
     var showMini3dInCall by remember { mutableStateOf(false) }
+    var pendingHomeGlbUri by remember { mutableStateOf<Uri?>(null) }
+
+    val homeGlbPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingHomeGlbUri = uri
+        }
+    }
+
+    if (pendingHomeGlbUri != null) {
+        ImportGlbOutfitDialog(
+            language = settings.language,
+            onDismiss = { pendingHomeGlbUri = null },
+            onConfirm = { name, cat ->
+                val u = pendingHomeGlbUri
+                pendingHomeGlbUri = null
+                if (u != null) {
+                    viewModel.importLocalGlbFile(u, name, cat)
+                    onOpenCreatorStudio()
+                }
+            }
+        )
+    }
 
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -148,6 +175,53 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(14.dp)
                     )
+                }
+            }
+        }
+
+        if (settings.customApiKey.isBlank()) {
+            item {
+                MayaGlowCard(
+                    accentColor = MayaRose,
+                    onClick = onOpenSetupFlow,
+                    modifier = Modifier.testTag("home_missing_api_key_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when (settings.language) {
+                                    com.example.model.AppLanguage.BANGLA -> "Gemini API Key যুক্ত করুন"
+                                    com.example.model.AppLanguage.HINDI -> "Gemini API Key जोड़ें"
+                                    com.example.model.AppLanguage.ENGLISH -> "Add Gemini API Key"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when (settings.language) {
+                                    com.example.model.AppLanguage.BANGLA -> "রোবটিক ভয়েস বদলে মায়ার মিষ্টি AI ভয়েস ও চ্যাট চালু করতে Key দিন।"
+                                    com.example.model.AppLanguage.HINDI -> "रोबोटिक आवाज़ हटाकर माया की प्यारी AI आवाज़ के लिए Key डालें।"
+                                    com.example.model.AppLanguage.ENGLISH -> "Unlock Maya's cute neural voices, live calls & full AI chat."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        FilledTonalButton(onClick = onOpenSetupFlow) {
+                            Text(
+                                when (settings.language) {
+                                    com.example.model.AppLanguage.BANGLA -> "Key দিন"
+                                    com.example.model.AppLanguage.HINDI -> "Key दें"
+                                    com.example.model.AppLanguage.ENGLISH -> "Set Key"
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -397,6 +471,15 @@ fun HomeScreen(
                     ) {
                         Text("খুলুন", maxLines = 1)
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                FilledTonalButton(
+                    onClick = { homeGlbPickerLauncher.launch(arrayOf("*/*")) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("home_import_glb_button")
+                ) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.import3dFileAction, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

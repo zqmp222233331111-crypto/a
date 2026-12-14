@@ -96,15 +96,28 @@ class VoiceSpeaker(
             val voice = VoiceCatalog.findVoice(settings.voiceId)
 
             if (settings.voiceEngineMode == VoiceEngineMode.GEMINI_NEURAL) {
+                var neuralFailReason: String? = null
                 val neuralOk = try {
-                    playNeuralTts(cleanText, settings, voice.id)
+                    playNeuralTts(cleanText, settings, voice.id) { reason ->
+                        neuralFailReason = reason
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Neural TTS failed, falling back to device TTS: ${e.message}")
+                    neuralFailReason = e.localizedMessage
                     false
                 }
                 if (neuralOk) return@launch
+                if (settings.customApiKey.isBlank()) {
+                    _lastError.value = when (settings.language) {
+                        AppLanguage.BANGLA -> "Gemini API Key না থাকায় ফোনের সাধারণ ভয়েস বাজছে। মিষ্টি AI ভয়েসের জন্য Setup বা Settings-এ API Key দিন।"
+                        AppLanguage.HINDI -> "Gemini API Key न होने से डिवाइस की सामान्य आवाज़ चल रही है। प्यारी AI आवाज़ के लिए Settings में Key डालें।"
+                        AppLanguage.ENGLISH -> "Using device voice because no Gemini API key is set. Add your Gemini API key in Setup or Settings for Maya's neural voice."
+                    }
+                } else if (!neuralFailReason.isNullOrBlank()) {
+                    _lastError.value = neuralFailReason
+                }
             }
 
             // Fallback to cute-tuned device TextToSpeech
@@ -116,7 +129,8 @@ class VoiceSpeaker(
     private suspend fun playNeuralTts(
         text: String,
         settings: UserSettings,
-        voiceId: String
+        voiceId: String,
+        onFailReason: (String) -> Unit = {}
     ): Boolean {
         val voice = VoiceCatalog.findVoice(voiceId)
         val effectivePitch = settings.voicePitch.takeIf { it > 0.5f } ?: voice.pitchMultiplier
@@ -125,49 +139,59 @@ class VoiceSpeaker(
         var rawPcmBytes: ByteArray? = null
         var pcmMime: String = "audio/L16;rate=24000"
 
-        // 1. Optional custom API key path if explicitly provided by user
+        // 1. Custom Gemini API key path (primary for GitHub-built APKs & user-supplied keys)
         if (settings.customApiKey.isNotBlank()) {
-            val restAudio = withContext(Dispatchers.IO) {
+            val restResult = withContext(Dispatchers.IO) {
                 runCatching {
                     restClient.generateSpeech(
-                        apiKey = settings.customApiKey,
+                        apiKey = settings.customApiKey.trim(),
                         text = text,
                         voiceName = voice.apiVoiceName,
                         stylePrompt = voice.stylePromptEn
                     )
-                }.getOrNull()
+                }
             }
+            val restAudio = restResult.getOrNull()
             if (restAudio != null && restAudio.first.isNotEmpty()) {
                 rawPcmBytes = restAudio.first
                 pcmMime = restAudio.second
+            } else {
+                restResult.exceptionOrNull()?.let { err ->
+                    Log.w(TAG, "REST TTS with custom API key failed: ${err.message}")
+                    onFailReason(err.localizedMessage ?: "Gemini TTS API Key error")
+                }
             }
         }
 
-        // 2. Firebase AI Logic TTS path (primary zero-key architecture)
+        // 2. Firebase AI Logic TTS path (secondary zero-key architecture when google-services.json is real)
         if (rawPcmBytes == null) {
-            val model = Firebase.ai.generativeModel(
-                modelName = TTS_MODEL,
-                generationConfig = generationConfig {
-                    responseModalities = listOf(ResponseModality.AUDIO)
-                    speechConfig = SpeechConfig(
-                        voice = Voice(voice.apiVoiceName),
-                        languageCode = settings.language.localeTag
-                    )
+            runCatching {
+                val model = Firebase.ai.generativeModel(
+                    modelName = TTS_MODEL,
+                    generationConfig = generationConfig {
+                        responseModalities = listOf(ResponseModality.AUDIO)
+                        speechConfig = SpeechConfig(
+                            voice = Voice(voice.apiVoiceName),
+                            languageCode = settings.language.localeTag
+                        )
+                    }
+                )
+                val response = withTimeout(18_000L) {
+                    model.generateContent(speechDirective)
                 }
-            )
-            val response = withTimeout(18_000L) {
-                model.generateContent(speechDirective)
-            }
-            val audioPart = response.candidates
-                .firstOrNull()
-                ?.content
-                ?.parts
-                ?.filterIsInstance<InlineDataPart>()
-                ?.firstOrNull { it.mimeType.startsWith("audio/") }
+                val audioPart = response.candidates
+                    .firstOrNull()
+                    ?.content
+                    ?.parts
+                    ?.filterIsInstance<InlineDataPart>()
+                    ?.firstOrNull { it.mimeType.startsWith("audio/") }
 
-            if (audioPart != null && audioPart.inlineData.isNotEmpty()) {
-                rawPcmBytes = audioPart.inlineData
-                pcmMime = audioPart.mimeType
+                if (audioPart != null && audioPart.inlineData.isNotEmpty()) {
+                    rawPcmBytes = audioPart.inlineData
+                    pcmMime = audioPart.mimeType
+                }
+            }.onFailure { err ->
+                Log.w(TAG, "Firebase AI TTS fallback check failed: ${err.message}")
             }
         }
 

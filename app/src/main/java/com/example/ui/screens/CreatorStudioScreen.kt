@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,11 +23,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.AvatarAction
 import com.example.model.AvatarCameraPreset
 import com.example.model.StudioBackdrop
+import com.example.model.WardrobeCategory
 import com.example.service.MayaScreenRecorderService
 import com.example.ui.components.AvatarStageView
 import com.example.ui.components.MayaGlowCard
@@ -68,6 +75,7 @@ import com.example.ui.theme.MayaCyan
 import com.example.ui.theme.MayaRose
 import com.example.ui.theme.MayaViolet
 import com.example.viewmodel.MayaViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun CreatorStudioScreen(
@@ -83,6 +91,18 @@ fun CreatorStudioScreen(
     val speechAmp by viewModel.speechAmplitude.collectAsStateWithLifecycle()
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
     val recState by viewModel.recordingState.collectAsStateWithLifecycle()
+
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+    var pendingTopPickedUri by remember { mutableStateOf<Uri?>(null) }
+
+    val topGlbPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingTopPickedUri = uri
+        }
+    }
 
     var scriptInput by remember {
         mutableStateOf("হ্যালো বন্ধুরা! আজ আমি নতুন জামদানি শাড়ি পরে তোমাদের জন্য একটি দারুণ ইউটিউব ভিডিও তৈরি করছি।")
@@ -116,10 +136,25 @@ fun CreatorStudioScreen(
         }
     }
 
+    if (pendingTopPickedUri != null) {
+        ImportGlbOutfitDialog(
+            language = settings.language,
+            onDismiss = { pendingTopPickedUri = null },
+            onConfirm = { name, cat ->
+                val u = pendingTopPickedUri
+                pendingTopPickedUri = null
+                if (u != null) {
+                    viewModel.importLocalGlbFile(u, name, cat)
+                }
+            }
+        )
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenHeader(strings.creatorStudioTitle, onBack)
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -197,6 +232,36 @@ fun CreatorStudioScreen(
                                     },
                                     maxLines = 1
                                 )
+                            }
+                        }
+
+                        // Direct .glb/.vrm file import & Wardrobe jump right on top!
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { topGlbPickerLauncher.launch(arrayOf("*/*")) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("studio_top_import_glb_button")
+                            ) {
+                                Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.import3dFileAction, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    coroutineScope.launch { listState.animateScrollToItem(3) }
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("studio_jump_wardrobe_button")
+                            ) {
+                                Icon(Icons.Filled.Checkroom, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.wardrobeLabel.split(" ").firstOrNull() ?: "ওয়ার্ডরোব", maxLines = 1)
                             }
                         }
 

@@ -270,56 +270,16 @@ fun WardrobeCatalogSection(
 
     // Dialog 1: Name & categorize picked .glb/.vrm file
     if (pendingPickedUri != null) {
-        AlertDialog(
-            onDismissRequest = { pendingPickedUri = null },
-            title = { Text("৩ডি পোশাক / ক্যারেক্টারের নাম দিন") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = importNameInput,
-                        onValueChange = { importNameInput = it },
-                        label = { Text("নাম (যেমন: গোল্ডেন শাড়ি / মায়া ৩ডি)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text("ক্যাটাগরি:", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            WardrobeCategory.SAREE,
-                            WardrobeCategory.KURTI,
-                            WardrobeCategory.LEHENGA,
-                            WardrobeCategory.CASUAL,
-                            WardrobeCategory.EVENING,
-                            WardrobeCategory.CUSTOM
-                        ).forEach { cat ->
-                            FilterChip(
-                                selected = importCategory == cat,
-                                onClick = { importCategory = cat },
-                                label = { Text(cat.localizedLabel(language)) }
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val u = pendingPickedUri
-                        pendingPickedUri = null
-                        if (u != null) {
-                            onImportLocalGlb(u, importNameInput, importCategory)
-                        }
-                    }
-                ) {
-                    Text(strings.save)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingPickedUri = null }) {
-                    Text(strings.cancel)
+        ImportGlbOutfitDialog(
+            language = language,
+            initialName = importNameInput,
+            initialCategory = importCategory,
+            onDismiss = { pendingPickedUri = null },
+            onConfirm = { finalName, finalCat ->
+                val u = pendingPickedUri
+                pendingPickedUri = null
+                if (u != null) {
+                    onImportLocalGlb(u, finalName, finalCat)
                 }
             }
         )
@@ -404,4 +364,74 @@ fun WardrobeCatalogSection(
             }
         )
     }
+}
+
+@Composable
+fun ImportGlbOutfitDialog(
+    language: AppLanguage,
+    initialName: String = "",
+    initialCategory: WardrobeCategory = WardrobeCategory.SAREE,
+    onDismiss: () -> Unit,
+    onConfirm: (String, WardrobeCategory) -> Unit
+) {
+    val strings = LocalMayaStrings.current
+    var nameInput by remember(initialName) { mutableStateOf(initialName) }
+    var category by remember(initialCategory) { mutableStateOf(initialCategory) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                when (language) {
+                    AppLanguage.BANGLA -> "৩ডি ফাইল / পোশাকের নাম দিন"
+                    AppLanguage.HINDI -> "3D फ़ाइल / ड्रेस का नाम दें"
+                    AppLanguage.ENGLISH -> "Name 3D Model / Outfit"
+                }
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    label = { Text("নাম (যেমন: গোল্ডেন শাড়ি / মায়া ৩ডি)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("import_glb_name_input")
+                )
+                Text("ক্যাটাগরি:", style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        WardrobeCategory.SAREE,
+                        WardrobeCategory.KURTI,
+                        WardrobeCategory.LEHENGA,
+                        WardrobeCategory.CASUAL,
+                        WardrobeCategory.EVENING,
+                        WardrobeCategory.CUSTOM
+                    ).forEach { cat ->
+                        FilterChip(
+                            selected = category == cat,
+                            onClick = { category = cat },
+                            label = { Text(cat.localizedLabel(language)) }
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(nameInput, category) },
+                modifier = Modifier.testTag("import_glb_confirm_button")
+            ) {
+                Text(strings.save)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.cancel)
+            }
+        }
+    )
 }

@@ -47,8 +47,54 @@ jobs:
           fi
           chmod +x gradlew
 
+      - name: Prepare google-services.json for CI
+        env:
+          GS_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GS_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GS_JSON_B64" ]; then
+            echo "$GS_JSON_B64" | base64 -d > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+          elif [ -n "$GS_JSON" ]; then
+            printf "%s" "$GS_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+          elif [ ! -f app/google-services.json ]; then
+            echo "WARNING: app/google-services.json was omitted by export. Writing CI structural fallback (add GOOGLE_SERVICES_JSON secret for full Firebase in CI builds)."
+            cat <<'EOF' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "maya-ci-fallback",
+              "storage_bucket": "maya-ci-fallback.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.mayaassistant.kzmwqr"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [
+                  {
+                    "current_key": "CI_FALLBACK_PLACEHOLDER_KEY"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": []
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
+
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
 
       - name: Upload Maya APK Artifact
         uses: actions/upload-artifact@v4

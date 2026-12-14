@@ -423,31 +423,69 @@
 
     buildProceduralMaya();
 
-    // Support for Real Custom .GLB / .VRM Models
+    // Support for Real Custom .GLB / .VRM Models (including hub.vroid.com VRoid .vrm)
+    const modelWrapper = new THREE.Group();
+    scene.add(modelWrapper);
     let glbRoot = null;
     let glbMixer = null;
+    let isTposeModel = false;
+    let isVrm0Model = false;
+    let lArmDownZ = -1.45;
+    let rArmDownZ = 1.45;
+    let vrmForwardSign = 1;
     const glbBones = {};
     const glbMorphTargets = [];
+    const vrmMouthBindings = [];
+    const vrmBlinkBindings = [];
+    const gltfMeshMap = new Map();
 
-    function findHumanoidBones(root) {
+    function findHumanoidBones(root, gltf) {
+      const gltfJson = gltf?.parser?.json;
+      const associations = gltf?.parser?.associations;
       Object.keys(glbBones).forEach(k => delete glbBones[k]);
       glbMorphTargets.length = 0;
+      vrmMouthBindings.length = 0;
+      vrmBlinkBindings.length = 0;
+      gltfMeshMap.clear();
+
+      // 1. Build name lookup table
+      const nodeNamesBySlot = {};
+      const vrm0 = gltfJson?.extensions?.VRM;
+      const vrm1 = gltfJson?.extensions?.VRMC_vrm;
+      if (vrm0?.humanoid?.humanBones && Array.isArray(gltfJson.nodes)) {
+        for (const hb of vrm0.humanoid.humanBones) {
+          const nodeName = gltfJson.nodes[hb.node]?.name;
+          if (hb.bone && nodeName) nodeNamesBySlot[hb.bone] = nodeName;
+        }
+      } else if (vrm1?.humanoid?.humanBones && Array.isArray(gltfJson.nodes)) {
+        for (const [boneKey, info] of Object.entries(vrm1.humanoid.humanBones)) {
+          const nodeName = gltfJson.nodes[info?.node]?.name;
+          if (nodeName) nodeNamesBySlot[boneKey] = nodeName;
+        }
+      }
+
       const mapRules = {
-        hips: ['hips', 'pelvis', 'mixamorig:hips'],
-        spine: ['spine', 'mixamorig:spine'],
-        chest: ['chest', 'upperchest', 'spine2', 'mixamorig:spine2'],
-        neck: ['neck', 'mixamorig:neck'],
-        head: ['head', 'mixamorig:head'],
-        leftUpperArm: ['leftupperarm', 'leftarm', 'left_arm', 'upperarm_l', 'mixamorig:leftarm'],
-        leftLowerArm: ['leftlowerarm', 'leftforearm', 'forearm_l', 'mixamorig:leftforearm'],
-        rightUpperArm: ['rightupperarm', 'rightarm', 'right_arm', 'upperarm_r', 'mixamorig:rightarm'],
-        rightLowerArm: ['rightlowerarm', 'rightforearm', 'forearm_r', 'mixamorig:rightforearm'],
-        leftUpperLeg: ['leftupperleg', 'leftupleg', 'thigh_l', 'mixamorig:leftupleg'],
-        leftLowerLeg: ['leftlowerleg', 'leftleg', 'calf_l', 'mixamorig:leftleg'],
-        rightUpperLeg: ['rightupperleg', 'rightupleg', 'thigh_r', 'mixamorig:rightupleg'],
-        rightLowerLeg: ['rightlowerleg', 'rightleg', 'calf_r', 'mixamorig:rightleg']
+        hips: ['hips', 'pelvis', 'c_hips', 'mixamorig:hips'],
+        spine: ['spine', 'c_spine', 'mixamorig:spine'],
+        chest: ['chest', 'upperchest', 'c_chest', 'c_upperchest', 'spine2', 'mixamorig:spine2'],
+        neck: ['neck', 'c_neck', 'mixamorig:neck'],
+        head: ['head', 'c_head', 'mixamorig:head'],
+        leftUpperArm: ['leftupperarm', 'l_upperarm', 'leftarm', 'left_arm', 'upperarm_l', 'mixamorig:leftarm'],
+        leftLowerArm: ['leftlowerarm', 'l_lowerarm', 'leftforearm', 'forearm_l', 'mixamorig:leftforearm'],
+        rightUpperArm: ['rightupperarm', 'r_upperarm', 'rightarm', 'right_arm', 'upperarm_r', 'mixamorig:rightarm'],
+        rightLowerArm: ['rightlowerarm', 'r_lowerarm', 'rightforearm', 'forearm_r', 'mixamorig:rightforearm'],
+        leftUpperLeg: ['leftupperleg', 'l_upperleg', 'leftupleg', 'thigh_l', 'mixamorig:leftupleg'],
+        leftLowerLeg: ['leftlowerleg', 'l_lowerleg', 'leftleg', 'calf_l', 'mixamorig:leftleg'],
+        rightUpperLeg: ['rightupperleg', 'r_upperleg', 'rightupleg', 'thigh_r', 'mixamorig:rightupleg'],
+        rightLowerLeg: ['rightlowerleg', 'r_lowerleg', 'rightleg', 'calf_r', 'mixamorig:rightleg']
       };
+
       root.traverse(obj => {
+        for (const [slot, targetName] of Object.entries(nodeNamesBySlot)) {
+          if (!glbBones[slot] && obj.name === targetName) {
+            glbBones[slot] = obj;
+          }
+        }
         const lower = (obj.name || '').toLowerCase().replace(/[^a-z0-9:_]/g, '');
         for (const [slot, aliases] of Object.entries(mapRules)) {
           if (!glbBones[slot] && aliases.some(a => lower === a || lower.endsWith(a))) {
@@ -457,18 +495,54 @@
         if (obj.isMesh) {
           obj.castShadow = true;
           obj.receiveShadow = true;
+          obj.frustumCulled = false;
+          const assoc = associations ? associations.get(obj) : null;
+          if (assoc && typeof assoc.meshes === 'number') {
+            if (!gltfMeshMap.has(assoc.meshes)) gltfMeshMap.set(assoc.meshes, []);
+            gltfMeshMap.get(assoc.meshes).push(obj);
+          }
           if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
-            glbMorphTargets.push({ dict: obj.morphTargetDictionary, inf: obj.morphTargetInfluences });
+            const lowerDict = {};
+            for (const [k, idx] of Object.entries(obj.morphTargetDictionary)) {
+              lowerDict[k.toLowerCase()] = idx;
+            }
+            glbMorphTargets.push({ mesh: obj, dict: obj.morphTargetDictionary, lowerDict, inf: obj.morphTargetInfluences });
           }
         }
       });
+
+      // Resolve VRM 0.x blendShapeMaster groups -> exact Three.js morph target indices
+      if (vrm0?.blendShapeMaster?.blendShapeGroups && Array.isArray(gltfJson.nodes)) {
+        for (const grp of vrm0.blendShapeMaster.blendShapeGroups) {
+          const preset = (grp.presetName || grp.name || '').toLowerCase();
+          const binds = grp.binds || [];
+          if (preset === 'a' || preset === 'aa' || preset === 'o') {
+            for (const b of binds) {
+              vrmMouthBindings.push({ meshIdx: b.mesh, targetIdx: b.index, weight: (b.weight || 100) / 100 });
+            }
+          } else if (preset === 'blink' || preset === 'blink_l' || preset === 'blink_r') {
+            for (const b of binds) {
+              vrmBlinkBindings.push({ meshIdx: b.mesh, targetIdx: b.index, weight: (b.weight || 100) / 100 });
+            }
+          }
+        }
+      }
+
+      // Auto-detect T-pose arm rest direction from child forearm local X
+      const lForeXPos = glbBones.leftLowerArm?.position?.x ?? (isVrm0Model ? -0.2 : 0.2);
+      const rForeXPos = glbBones.rightLowerArm?.position?.x ?? (isVrm0Model ? 0.2 : -0.2);
+      lArmDownZ = lForeXPos < 0 ? 1.45 : -1.45;
+      rArmDownZ = rForeXPos > 0 ? -1.45 : 1.45;
+      vrmForwardSign = isVrm0Model ? -1 : 1;
     }
 
     const gltfLoader = new GLTFLoader();
     function loadModel(url) {
       if (!url) {
-        if (glbRoot) { scene.remove(glbRoot); glbRoot = null; }
+        if (glbRoot) { modelWrapper.remove(glbRoot); glbRoot = null; }
         glbMixer = null;
+        isTposeModel = false;
+        isVrm0Model = false;
         avatarRoot.visible = true;
         updateHud('Maya 3D Studio · Built-in 3D Avatar');
         notifyAndroid('model_loaded', 'builtin');
@@ -478,8 +552,21 @@
       gltfLoader.load(
         url,
         (gltf) => {
-          if (glbRoot) scene.remove(glbRoot);
+          if (glbRoot) modelWrapper.remove(glbRoot);
           glbRoot = gltf.scene;
+          const gltfJson = gltf.parser?.json;
+          const hasVrm0 = Boolean(gltfJson?.extensions?.VRM);
+          const hasVrm1 = Boolean(gltfJson?.extensions?.VRMC_vrm);
+          isVrm0Model = hasVrm0 && !hasVrm1;
+          if (isVrm0Model) {
+            // VRM 0.x faces -Z by spec; rotate 180 deg so Maya faces the camera (+Z)
+            glbRoot.rotation.y = Math.PI;
+          }
+
+          modelWrapper.rotation.set(0, 0, 0);
+          modelWrapper.add(glbRoot);
+          modelWrapper.updateMatrixWorld(true);
+
           const box = new THREE.Box3().setFromObject(glbRoot);
           const size = new THREE.Vector3();
           box.getSize(size);
@@ -492,7 +579,8 @@
           glbRoot.position.z -= center.z;
           glbRoot.position.y -= box.min.y;
 
-          findHumanoidBones(glbRoot);
+          findHumanoidBones(glbRoot, gltf);
+          isTposeModel = true;
           if (gltf.animations && gltf.animations.length > 0) {
             glbMixer = new THREE.AnimationMixer(glbRoot);
             glbMixer.clipAction(gltf.animations[0]).play();
@@ -500,15 +588,16 @@
             glbMixer = null;
           }
           avatarRoot.visible = false;
-          scene.add(glbRoot);
-          updateHud('Real 3D Avatar Active · Drag 360°');
+          updateHud(hasVrm0 || hasVrm1 ? 'VRM 3D Character Active · Drag 360°' : 'Real 3D Avatar Active · Drag 360°');
           notifyAndroid('model_loaded', url);
         },
         undefined,
         (err) => {
+          isTposeModel = false;
+          isVrm0Model = false;
           avatarRoot.visible = true;
-          updateHud('Could not load .glb — using 3D Maya');
-          notifyAndroid('model_error', err?.message || 'GLB load failed');
+          updateHud('Could not load 3D file — using built-in Maya');
+          notifyAndroid('model_error', err?.message || 'GLB/VRM load failed');
         }
       );
     }
@@ -593,22 +682,50 @@
         eyeRightMesh.scale.y = sy;
       }
 
-      // Real-time lip sync
+      // Real-time lip sync (procedural + GLB + VRoid VRM blendShapeMaster + suffix match)
       const mouth = Math.min(1, st.mouthAmp * 1.45);
       if (mouthMesh) {
         mouthMesh.scale.y = 0.42 + mouth * 1.65;
         mouthMesh.scale.x = 1.35 - mouth * 0.25;
       }
       for (const m of glbMorphTargets) {
-        for (const key of ['jawOpen', 'mouthOpen', 'viseme_aa', 'aa', 'vrc.v_aa']) {
-          if (key in m.dict) m.inf[m.dict[key]] = mouth * 0.85;
+        for (const [key, idx] of Object.entries(m.lowerDict)) {
+          if (
+            key === 'jawopen' || key === 'mouthopen' || key === 'viseme_aa' || key === 'aa' ||
+            key === 'vrc.v_aa' || key === 'a' || key.endsWith('fcl_mth_a') || key.endsWith('mth_a')
+          ) {
+            m.inf[idx] = mouth * 0.85;
+          } else if (
+            key === 'eyesclosed' || key === 'eyeblinkleft' || key === 'eyeblinkright' ||
+            key === 'blink' || key === 'blinkleft' || key === 'blinkright' ||
+            key.endsWith('fcl_eye_close') || key.endsWith('eye_close')
+          ) {
+            m.inf[idx] = blinkVal;
+          }
         }
-        for (const key of ['eyesClosed', 'eyeBlinkLeft', 'eyeBlinkRight', 'blink', 'blinkLeft', 'blinkRight']) {
-          if (key in m.dict) m.inf[m.dict[key]] = blinkVal;
+      }
+      for (const b of vrmMouthBindings) {
+        const meshes = gltfMeshMap.get(b.meshIdx);
+        if (meshes) {
+          for (const mesh of meshes) {
+            if (mesh.morphTargetInfluences && b.targetIdx < mesh.morphTargetInfluences.length) {
+              mesh.morphTargetInfluences[b.targetIdx] = mouth * 0.85 * b.weight;
+            }
+          }
+        }
+      }
+      for (const b of vrmBlinkBindings) {
+        const meshes = gltfMeshMap.get(b.meshIdx);
+        if (meshes) {
+          for (const mesh of meshes) {
+            if (mesh.morphTargetInfluences && b.targetIdx < mesh.morphTargetInfluences.length) {
+              mesh.morphTargetInfluences[b.targetIdx] = blinkVal * b.weight;
+            }
+          }
         }
       }
 
-      // Compute target joint angles
+      // Compute target joint angles (authored in procedural coordinates, then mapped cleanly to VRM/GLB)
       let hipY = 0;
       let rootRotY = Math.sin(t * 0.7) * 0.04;
       let spineX = 0, spineZ = 0;
@@ -689,10 +806,27 @@
         if (p.rLegX !== undefined) rLegX = Number(p.rLegX);
       }
 
-      const activeGroup = glbRoot || avatarRoot;
-      activeGroup.rotation.y = THREE.MathUtils.lerp(activeGroup.rotation.y, rootRotY, 0.14);
-      if (!glbRoot && joints.hips) {
-        joints.hips.position.y = THREE.MathUtils.lerp(joints.hips.position.y, 0.92 + hipY, 0.16);
+      if (isTposeModel && glbRoot) {
+        const lDir = lArmDownZ > 0 ? -1 : 1;
+        const rDir = rArmDownZ < 0 ? -1 : 1;
+        lArmZ = lArmDownZ + lArmZ * lDir;
+        rArmZ = rArmDownZ + rArmZ * rDir;
+        lArmX *= vrmForwardSign;
+        rArmX *= vrmForwardSign;
+        lForeX *= vrmForwardSign;
+        rForeX *= vrmForwardSign;
+        lLegX *= vrmForwardSign;
+        rLegX *= vrmForwardSign;
+        lKneeX *= vrmForwardSign;
+        rKneeX *= vrmForwardSign;
+        spineX *= vrmForwardSign;
+        headX *= vrmForwardSign;
+        modelWrapper.rotation.y = THREE.MathUtils.lerp(modelWrapper.rotation.y, rootRotY, 0.14);
+      } else {
+        avatarRoot.rotation.y = THREE.MathUtils.lerp(avatarRoot.rotation.y, rootRotY, 0.14);
+        if (joints.hips) {
+          joints.hips.position.y = THREE.MathUtils.lerp(joints.hips.position.y, 0.92 + hipY, 0.16);
+        }
       }
 
       setBoneRot('spine', spineX, 0, spineZ);

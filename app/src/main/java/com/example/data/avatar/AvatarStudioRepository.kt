@@ -208,6 +208,18 @@ class AvatarStudioRepository(private val context: Context) {
         }
     }
 
+    private fun inferCategoryFromFileName(name: String): WardrobeCategory {
+        val lower = name.lowercase()
+        return when {
+            "saree" in lower || "sari" in lower || "shari" in lower || "শাড়ি" in lower || "শাড়ি" in lower -> WardrobeCategory.SAREE
+            "kurti" in lower || "salwar" in lower || "কুর্তি" in lower -> WardrobeCategory.KURTI
+            "lehenga" in lower || "লেহেঙ্গা" in lower -> WardrobeCategory.LEHENGA
+            "gown" in lower || "evening" in lower || "party" in lower -> WardrobeCategory.EVENING
+            "denim" in lower || "hoodie" in lower || "western" in lower || "casual" in lower -> WardrobeCategory.WESTERN
+            else -> WardrobeCategory.CUSTOM
+        }
+    }
+
     /**
      * Scans both app-private filesDir/avatars/ AND bundled assets/avatars/
      * so any .glb/.vrm placed by the user or developer appears automatically!
@@ -223,7 +235,7 @@ class AvatarStudioRepository(private val context: Context) {
                     result += WardrobeItem(
                         id = "asset_$name",
                         name = "$pretty (অ্যাপ ৩ডি)",
-                        category = WardrobeCategory.CUSTOM,
+                        category = inferCategoryFromFileName(name),
                         description = "অ্যাপের assets/avatars ফোল্ডার থেকে লোড করা রিয়েলিস্টিক ৩ডি ক্যারেক্টার",
                         creatorName = "App Bundle",
                         accentHex = "#22D3EE",
@@ -245,7 +257,7 @@ class AvatarStudioRepository(private val context: Context) {
                     result += WardrobeItem(
                         id = "local_${file.name.substringBeforeLast('.')}",
                         name = pretty,
-                        category = WardrobeCategory.CUSTOM,
+                        category = inferCategoryFromFileName(file.name),
                         description = "ফোন থেকে ইমপোর্ট করা ৩ডি ফাইল (${file.length() / 1024} KB)",
                         creatorName = "My Device",
                         accentHex = "#38BDF8",
@@ -354,15 +366,16 @@ object AvatarStudioBridge {
         }
         if (exact != null) return exact
         val mappedCat = when {
-            "শাড়ি" in clean || "শাড়ি" in clean || "saree" in clean || "sari" in clean -> WardrobeCategory.SAREE
+            "শাড়ি" in clean || "শাড়ি" in clean || "saree" in clean || "sari" in clean || "shari" in clean -> WardrobeCategory.SAREE
             "কুর্তি" in clean || "kurti" in clean || "salwar" in clean -> WardrobeCategory.KURTI
             "লেহেঙ্গা" in clean || "lehenga" in clean -> WardrobeCategory.LEHENGA
             "পার্টি" in clean || "গাউন" in clean || "evening" in clean || "gown" in clean -> WardrobeCategory.EVENING
             "ডেনিম" in clean || "হুডি" in clean || "western" in clean || "jeans" in clean || "street" in clean -> WardrobeCategory.WESTERN
-            "৩ডি" in clean || "custom" in clean || "glb" in clean -> WardrobeCategory.CUSTOM
+            "৩ডি" in clean || "custom" in clean || "glb" in clean || "vrm" in clean -> WardrobeCategory.CUSTOM
             else -> WardrobeCategory.CASUAL
         }
-        return catalogSnapshot.firstOrNull { it.category == mappedCat }
+        return catalogSnapshot.firstOrNull { it.category == mappedCat && it.modelUrlOrPath.isNotBlank() }
+            ?: catalogSnapshot.firstOrNull { it.category == mappedCat }
             ?: AvatarStudioCatalog.starterOutfits.first()
     }
 

@@ -389,6 +389,8 @@ fun ProfileAndIdentityScreen(
 @Composable
 fun SettingsMainScreen(
     viewModel: MayaViewModel,
+    isCloudSignedIn: Boolean = false,
+    onSignInWithGoogle: ((String?) -> Unit) -> Unit = { it(null) },
     onNavigate: (String) -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit
@@ -396,6 +398,7 @@ fun SettingsMainScreen(
     BackHandler { onBack() }
     val strings = LocalMayaStrings.current
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    var cloudAuthMessage by remember { mutableStateOf<String?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenHeader(strings.settingsTitle, onBack)
@@ -525,14 +528,50 @@ fun SettingsMainScreen(
             }
 
             item {
-                Button(
-                    onClick = onSignOut,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("settings_sign_out_button")
-                ) {
-                    Icon(Icons.Filled.Logout, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(strings.signOut)
+                if (isCloudSignedIn) {
+                    Button(
+                        onClick = onSignOut,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("settings_sign_out_button")
+                    ) {
+                        Icon(Icons.Filled.Logout, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.signOut)
+                    }
+                } else {
+                    MayaGlowCard(accentColor = MayaViolet) {
+                        Text(
+                            text = "ক্লাউড সিঙ্ক (ঐচ্ছিক)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "আপনি এখন লগইন ছাড়াই লোকাল মোডে ৩ডি স্টুডিও, চ্যাট ও ভিডিও রেকর্ডার ব্যবহার করছেন। চাইলে ক্লাউড ব্যাকআপের জন্য সাইন ইন করতে পারেন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!cloudAuthMessage.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = cloudAuthMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                cloudAuthMessage = null
+                                onSignInWithGoogle { err ->
+                                    cloudAuthMessage = err
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_optional_sign_in_button")
+                        ) {
+                            Text(strings.signInWithGoogle)
+                        }
+                    }
                 }
             }
         }

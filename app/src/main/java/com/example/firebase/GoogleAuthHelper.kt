@@ -103,8 +103,8 @@ fun onGoogleSignInClicked(
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
         return
     }
-    if (clientId.isBlank()) {
-        onAuthError("Google Sign-In configuration is blank")
+    if (clientId.isBlank() || clientId.contains("cipostplaceholder", ignoreCase = true)) {
+        onAuthError("এই APK-তে Google Cloud OAuth সেট করা নেই (GitHub বিল্ড)। আপনি লগইন ছাড়াই ৩ডি স্টুডিও ও সব লোকাল ফিচার ব্যবহার করতে পারবেন!")
         return
     }
 

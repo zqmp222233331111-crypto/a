@@ -129,6 +129,8 @@ object MayaRoutes {
 @Composable
 fun MayaMainApp(
     viewModel: MayaViewModel,
+    isCloudSignedIn: Boolean = false,
+    onSignInWithGoogle: ((String?) -> Unit) -> Unit = { it(null) },
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
@@ -176,6 +178,7 @@ fun MayaMainApp(
     CompositionLocalProvider(LocalMayaStrings provides strings) {
         if (!biometricUnlocked && settings.biometricLock) {
             BiometricGateScreen(
+                isCloudSignedIn = isCloudSignedIn,
                 onUnlocked = { biometricUnlocked = true },
                 onSignOut = onSignOut
             )
@@ -324,6 +327,8 @@ fun MayaMainApp(
                                 MayaNavHost(
                                     navController = navController,
                                     viewModel = viewModel,
+                                    isCloudSignedIn = isCloudSignedIn,
+                                    onSignInWithGoogle = onSignInWithGoogle,
                                     onSignOut = onSignOut,
                                     onNavigate = { route -> navigateSingleTop(route) },
                                     modifier = Modifier
@@ -343,6 +348,8 @@ fun MayaMainApp(
 private fun MayaNavHost(
     navController: NavHostController,
     viewModel: MayaViewModel,
+    isCloudSignedIn: Boolean,
+    onSignInWithGoogle: ((String?) -> Unit) -> Unit,
     onSignOut: () -> Unit,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -410,6 +417,8 @@ private fun MayaNavHost(
         composable(MayaRoutes.SETTINGS_MAIN) {
             SettingsMainScreen(
                 viewModel = viewModel,
+                isCloudSignedIn = isCloudSignedIn,
+                onSignInWithGoogle = onSignInWithGoogle,
                 onNavigate = { route -> navController.navigate(route) },
                 onSignOut = onSignOut,
                 onBack = { navController.popBackStack() }
@@ -435,6 +444,7 @@ private fun MayaNavHost(
 
 @Composable
 private fun BiometricGateScreen(
+    isCloudSignedIn: Boolean,
     onUnlocked: () -> Unit,
     onSignOut: () -> Unit
 ) {
@@ -487,8 +497,10 @@ private fun BiometricGateScreen(
             Button(onClick = { triggerPrompt() }, modifier = Modifier.testTag("unlock_biometric_button")) {
                 Text("Unlock")
             }
-            TextButton(onClick = onSignOut) {
-                Text("Sign Out")
+            if (isCloudSignedIn) {
+                TextButton(onClick = onSignOut) {
+                    Text("Sign Out")
+                }
             }
         }
     }

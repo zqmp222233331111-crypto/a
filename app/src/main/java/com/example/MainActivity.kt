@@ -18,12 +18,11 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.prefs.UserPreferencesRepository
-import com.example.firebase.attemptAutoSignIn
 import com.example.firebase.configureAppCheck
+import com.example.firebase.onGoogleSignInClicked
 import com.example.firebase.signOutUser
 import com.example.model.UserSettings
 import com.example.ui.MayaMainApp
-import com.example.ui.screens.AuthScreen
 import com.example.ui.theme.MayaTheme
 import com.example.viewmodel.MayaViewModel
 import com.google.firebase.Firebase
@@ -57,47 +56,38 @@ class MainActivity : FragmentActivity() {
                 onDispose { Firebase.auth.removeAuthStateListener(listener) }
             }
 
-            LaunchedEffect(Unit) {
-                if (Firebase.auth.currentUser == null) {
-                    attemptAutoSignIn(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-                        onUnauthenticated = { currentUser = null },
-                        scope = scope
-                    )
-                }
-            }
-
             val user = currentUser
+            val activeUid = user?.uid ?: "local_guest"
             MayaTheme(darkThemeOverride = preAuthSettings.darkThemeOverride) {
-                if (user == null) {
-                    AuthScreen(
-                        selectedLanguage = preAuthSettings.language,
-                        onLanguageChange = { lang ->
-                            scope.launch { prefsRepo.setLanguage(lang) }
+                key(activeUid) {
+                    val vm: MayaViewModel = viewModel(
+                        factory = MayaViewModel.factory(app, activeUid)
+                    )
+                    MayaMainApp(
+                        viewModel = vm,
+                        isCloudSignedIn = user != null,
+                        onSignInWithGoogle = { onResult ->
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = {
+                                    currentUser = Firebase.auth.currentUser
+                                    onResult(null)
+                                },
+                                onAuthError = { msg -> onResult(msg) },
+                                scope = scope,
+                                onAuthCancelled = { onResult(null) }
+                            )
                         },
-                        onAuthSuccess = {
-                            currentUser = Firebase.auth.currentUser
+                        onSignOut = {
+                            signOutUser(
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                beforeFirebaseSignOut = { vm.cleanupBeforeSignOut() },
+                                onSignOutComplete = { currentUser = null }
+                            )
                         }
                     )
-                } else {
-                    key(user.uid) {
-                        val vm: MayaViewModel = viewModel(
-                            factory = MayaViewModel.factory(app, user.uid)
-                        )
-                        MayaMainApp(
-                            viewModel = vm,
-                            onSignOut = {
-                                signOutUser(
-                                    credentialManager = credentialManager,
-                                    scope = scope,
-                                    beforeFirebaseSignOut = { vm.cleanupBeforeSignOut() },
-                                    onSignOutComplete = { currentUser = null }
-                                )
-                            }
-                        )
-                    }
                 }
             }
         }
